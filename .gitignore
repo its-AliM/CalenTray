@@ -40,7 +40,13 @@ pnpm-debug.log*
 lerna-debug.log*
 
 # ------------------------------------------------------------------------------
-# AutoHotkey compiled binaries & build output
+# Rust build output (keep Cargo.lock tracked for binary apps)
+# ------------------------------------------------------------------------------
+/target/
+*.pdb
+
+# ------------------------------------------------------------------------------
+# Build output & native binaries
 # ------------------------------------------------------------------------------
 *.exe
 *.bin
@@ -48,10 +54,8 @@ release/
 out/
 build/
 
-# Note: Keep required WebView2 loader DLLs under lib/WebView2/ tracked.
+# Note: legacy WebView2 loader DLLs removed after Rust static migration.
 *.dll
-!lib/WebView2/32bit/WebView2Loader.dll
-!lib/WebView2/64bit/WebView2Loader.dll
 
 # ------------------------------------------------------------------------------
 # Environment variables & secrets

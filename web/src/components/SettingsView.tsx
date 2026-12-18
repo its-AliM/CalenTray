@@ -650,26 +650,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {tab === 'system' && (
             <div className="space-y-3.5 animate-fade-slide">
-              {/* Online Events Card */}
+              {/* Events Database Card (persian-calendar/events) */}
               <section
-                className="p-3 rounded-[14px] space-y-3"
+                className="p-3 rounded-[14px] space-y-2.5"
                 style={{
                   background: 'var(--tile-bg)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <Globe
-                      className="w-4 h-4"
+                      className="w-4 h-4 shrink-0"
                       style={{ color: 'var(--accent-text)' }}
                     />
-                    <h2 className="text-[12px] font-bold">رویدادهای آنلاین</h2>
+                    <div className="min-w-0">
+                      <h2 className="text-[12px] font-bold">دیتابیس رویدادها</h2>
+                      <p
+                        className="text-[10.5px] truncate"
+                        style={{ color: 'var(--text-subtle)' }}
+                      >
+                        {state.eventsMeta.source === 'updated'
+                          ? 'نسخه بروزرسانی‌شده از GitHub'
+                          : 'نسخه بسته‌بندی‌شده در برنامه'}{' '}
+                        • {toPersianDigits(state.eventsMeta.count)} رویداد
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => postToHost({ type: 'refreshEvents' })}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                    disabled={state.eventsMeta.updating}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-60 shrink-0"
                     style={{
                       background: 'var(--accent-soft)',
                       color: 'var(--accent-text)',
@@ -678,43 +690,77 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <RefreshCw
                       className={`w-3 h-3 ${
-                        state.onlineStatus.fetching ? 'animate-spin' : ''
+                        state.eventsMeta.updating ? 'animate-spin' : ''
                       }`}
                     />
-                    <span>بروزرسانی اکنون</span>
+                    <span>
+                      {state.eventsMeta.updating
+                        ? 'در حال بروزرسانی...'
+                        : 'بروزرسانی رویدادها'}
+                    </span>
                   </button>
                 </div>
 
-                <ToggleRow
-                  label="دریافت آنلاین رویدادهای رسمی"
-                  desc="با کش خودکار روزانه در events_cache.ini"
-                  checked={draft.UseOnlineEvents === 1}
-                  onToggle={() =>
-                    updateDraft(
-                      'UseOnlineEvents',
-                      draft.UseOnlineEvents === 1 ? 0 : 1,
-                    )
-                  }
-                />
-
-                <div>
-                  <label
-                    className="text-[11px] font-semibold block mb-1"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    آدرس API رویدادها:
-                  </label>
-                  <input
-                    type="text"
-                    value={draft.EventsApiUrl}
-                    onChange={(e) => updateDraft('EventsApiUrl', e.target.value)}
-                    className="w-full px-3 py-2 rounded-[10px] text-[11.5px] ltr-num outline-none"
+                {state.eventsMeta.lastError && (
+                  <div
+                    className="text-[10.5px] px-2.5 py-1.5 rounded-[8px]"
                     style={{
-                      background: 'var(--bg-elevated)',
-                      color: 'var(--text)',
-                      border: '1px solid var(--border)',
+                      background: 'var(--holiday-soft)',
+                      color: 'var(--holiday)',
+                      border: '1px solid var(--holiday-border)',
                     }}
-                    placeholder="https://holidayapi.ir/jalali/{y}/{m}/{d}"
+                  >
+                    خطا در بروزرسانی: {state.eventsMeta.lastError}
+                  </div>
+                )}
+
+                <div
+                  className="grid grid-cols-2 gap-2 pt-2"
+                  style={{ borderTop: '1px solid var(--border-subtle)' }}
+                >
+                  <MiniToggleCard
+                    label="مناسبت‌های ایران"
+                    sub="رسمی و ملی"
+                    checked={draft.ShowIranEvents === 1}
+                    onToggle={() =>
+                      updateDraft(
+                        'ShowIranEvents',
+                        draft.ShowIranEvents === 1 ? 0 : 1,
+                      )
+                    }
+                  />
+                  <MiniToggleCard
+                    label="ایران باستان"
+                    sub="جشن‌ها و آیین‌ها"
+                    checked={draft.ShowAncientEvents === 1}
+                    onToggle={() =>
+                      updateDraft(
+                        'ShowAncientEvents',
+                        draft.ShowAncientEvents === 1 ? 0 : 1,
+                      )
+                    }
+                  />
+                  <MiniToggleCard
+                    label="مناسبت‌های جهانی"
+                    sub="بین‌المللی و سازمان ملل"
+                    checked={draft.ShowInternationalEvents === 1}
+                    onToggle={() =>
+                      updateDraft(
+                        'ShowInternationalEvents',
+                        draft.ShowInternationalEvents === 1 ? 0 : 1,
+                      )
+                    }
+                  />
+                  <MiniToggleCard
+                    label="مناسبت‌های افغانستان"
+                    sub="رسمی افغانستان"
+                    checked={draft.ShowAfghanistanEvents === 1}
+                    onToggle={() =>
+                      updateDraft(
+                        'ShowAfghanistanEvents',
+                        draft.ShowAfghanistanEvents === 1 ? 0 : 1,
+                      )
+                    }
                   />
                 </div>
               </section>

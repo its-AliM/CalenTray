@@ -1,4 +1,5 @@
 import type { AppState, HostToWebMessage, WebToHostMessage } from './types';
+import { BUNDLED_EVENTS } from './events';
 
 declare global {
   interface Window {
@@ -75,8 +76,10 @@ export function createMockState(view: 'popup' | 'settings'): AppState {
       ShowPrayer: 1,
       ShowHijri: 1,
       ShowGregorian: 1,
-      UseOnlineEvents: 1,
-      EventsApiUrl: 'https://holidayapi.ir/jalali/{y}/{m}/{d}',
+      ShowIranEvents: 1,
+      ShowAncientEvents: 1,
+      ShowInternationalEvents: 1,
+      ShowAfghanistanEvents: 0,
       HoverDelayMs: 500,
       CityIndex: 1,
       HijriOffset: 0,
@@ -131,30 +134,14 @@ export function createMockState(view: 'popup' | 'settings'): AppState {
       maghrib: '17:14',
       midnight: '23:16',
     },
-    events: [
-      { text: 'جمعه (تعطیل)', isHoliday: true },
-      { text: 'روز وحدت حوزه و دانشگاه', isHoliday: false },
-      {
-        text: 'زادروز استیون اسپیلبرگ کارگردان، تهیه‌کننده و فیلم‌نامه‌نویس آمریکایی، برندهٔ ۳ جایزه اسکار',
-        isHoliday: false,
-      },
-    ],
-    eventCatalog: {
-      builtin: {
-        'S:09/25': [{ text: 'روز پژوهش', isHoliday: false }],
-        'S:09/26': [{ text: 'روز حمل و نقل و رانندگان', isHoliday: false }],
-        'S:09/27': [{ text: 'روز وحدت حوزه و دانشگاه', isHoliday: false }],
-        'S:09/30': [{ text: 'شب یلدا (جشن چله)', isHoliday: false }],
-        'Q:07/13': [{ text: 'ولادت حضرت علی (ع) و روز پدر (تعطیل)', isHoliday: true }],
-      },
-      custom: {},
-    },
-    onlineStatus: {
-      ok: true,
-      source: 'online',
-      key: '1405/09/27',
+    customEvents: {},
+    remoteEvents: null,
+    eventsMeta: {
+      source: 'bundled',
+      updatedAt: BUNDLED_EVENTS.updatedAt,
+      count: BUNDLED_EVENTS.data.length,
       lastError: '',
-      fetching: false,
+      updating: false,
     },
     cities: [
       { index: 1, name: 'تهران', lat: 35.6892, lon: 51.389, tz: 3.5 },

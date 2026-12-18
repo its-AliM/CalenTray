@@ -4,6 +4,8 @@
   "version": "3.0.0",
   "type": "module",
   "scripts": {
+    "fetch-events": "node scripts/fetch-events.mjs",
+    "prebuild": "node scripts/fetch-events.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

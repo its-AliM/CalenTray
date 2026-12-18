@@ -221,40 +221,6 @@ export function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-export function getEventsForDateFromCatalog(
-  shamsi: JalaliDate,
-  hijri: HijriDate,
-  greg: GregorianDate,
-  catalog?: {
-    builtin: Record<string, EventItem[]>;
-    custom: Record<string, EventItem[]>;
-  },
-): EventItem[] {
-  if (!catalog) return [];
-  const keys = [
-    `S:${pad2(shamsi.month)}/${pad2(shamsi.day)}`,
-    `Q:${pad2(hijri.month)}/${pad2(hijri.day)}`,
-    `G:${pad2(greg.month)}/${pad2(greg.day)}`,
-  ];
-  const seen = new Set<string>();
-  const out: EventItem[] = [];
-
-  for (const map of [catalog.builtin, catalog.custom]) {
-    if (!map) continue;
-    for (const k of keys) {
-      const arr = map[k];
-      if (!arr) continue;
-      for (const item of arr) {
-        if (!seen.has(item.text)) {
-          seen.add(item.text);
-          out.push(item);
-        }
-      }
-    }
-  }
-  return out;
-}
-
 export interface MonthDayCell {
   isEmpty: boolean;
   key: string;
@@ -272,10 +238,7 @@ export function buildJalaliMonthCells(
   jy: number,
   jm: number,
   hijriOffset: number,
-  catalog?: {
-    builtin: Record<string, EventItem[]>;
-    custom: Record<string, EventItem[]>;
-  },
+  getDayEvents: (shamsi: JalaliDate, hijri: HijriDate, greg: GregorianDate) => EventItem[],
 ): MonthDayCell[] {
   const firstG = jalaliToGregorian(jy, jm, 1);
   const startCol = getPersianWeekdayCol(firstG.year, firstG.month, firstG.day);
@@ -292,7 +255,7 @@ export function buildJalaliMonthCells(
     const hijri = gregorianToHijri(greg.year, greg.month, greg.day, hijriOffset);
     const wd = getAhkWeekday(greg.year, greg.month, greg.day);
     const isFriday = wd === 6;
-    const events = getEventsForDateFromCatalog(shamsi, hijri, greg, catalog);
+    const events = getDayEvents(shamsi, hijri, greg);
     const isHoliday = isFriday || events.some((ev) => ev.isHoliday);
 
     cells.push({

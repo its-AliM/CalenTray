@@ -24,8 +24,10 @@ export interface AppConfig {
   ShowPrayer: number;
   ShowHijri: number;
   ShowGregorian: number;
-  UseOnlineEvents: number;
-  EventsApiUrl: string;
+  ShowIranEvents: number;
+  ShowAncientEvents: number;
+  ShowInternationalEvents: number;
+  ShowAfghanistanEvents: number;
   HoverDelayMs: number;
   CityIndex: number;
   HijriOffset: number;
@@ -84,23 +86,40 @@ export interface PrayerData {
   midnight: string;
 }
 
-export interface OnlineStatus {
-  ok: boolean;
-  source: 'online' | 'builtin' | 'custom';
-  key: string;
+export interface EventsMeta {
+  source: 'bundled' | 'updated';
+  updatedAt: string;
+  count: number;
   lastError: string;
-  fetching: boolean;
+  updating: boolean;
+}
+
+export interface CompactEventEntry {
+  c: 'Persian' | 'Hijri' | 'Gregorian';
+  t: string;
+  r: string;
+  m: number;
+  d?: number;
+  y?: number;
+  n?: number;
+  w?: number;
+  o?: number;
+  title: string;
+  h: boolean;
+}
+
+export interface EventDataset {
+  source: string;
+  updatedAt: string;
+  count: number;
+  data: CompactEventEntry[];
 }
 
 export interface EventItem {
   text: string;
   isHoliday: boolean;
   isCustom?: boolean;
-}
-
-export interface EventCatalog {
-  builtin: Record<string, EventItem[]>;
-  custom: Record<string, EventItem[]>;
+  category?: string;
 }
 
 export interface AppState {
@@ -110,9 +129,9 @@ export interface AppState {
   windowsTheme: WindowsTheme;
   calendar: CalendarData;
   prayer: PrayerData;
-  events: EventItem[];
-  eventCatalog?: EventCatalog;
-  onlineStatus: OnlineStatus;
+  customEvents: Record<string, string[]>;
+  remoteEvents?: EventDataset | null;
+  eventsMeta: EventsMeta;
   startupEnabled: boolean;
   customEventsCount: number;
   cities: City[];
@@ -125,8 +144,13 @@ export type HostToWebMessage =
   | { type: 'theme'; payload: { windowsTheme: WindowsTheme } }
   | { type: 'popupShown'; payload: { nowMinutes: number; showToken: number } }
   | {
-      type: 'eventsUpdated';
-      payload: { events: EventItem[]; onlineStatus: OnlineStatus };
+      type: 'eventsDatasetUpdated';
+      payload: {
+        remoteEvents?: EventDataset | null;
+        customEvents?: Record<string, string[]>;
+        customEventsCount?: number;
+        eventsMeta: EventsMeta;
+      };
     }
   | { type: 'setTab'; payload: { tab: SettingsTab } }
   | { type: 'toast'; payload: { text: string; variant?: 'ok' | 'info' | 'warn' } };

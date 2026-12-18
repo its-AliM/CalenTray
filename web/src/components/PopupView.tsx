@@ -40,12 +40,12 @@ import {
   H_MONTHS,
   buildJalaliMonthCells,
   getAhkWeekday,
-  getEventsForDateFromCatalog,
   gregorianToHijri,
   jalaliToGregorian,
   sameJalali,
   type JalaliDate,
 } from '../calendar';
+import { getActiveDataset, resolveEventsForDate } from '../events';
 import { isWebView2, postToHost } from '../bridge';
 
 interface PopupViewProps {
@@ -78,7 +78,27 @@ export const PopupView: React.FC<PopupViewProps> = ({
   toastText,
   onQuickThemePatch,
 }) => {
-  const { calendar, config, events, eventCatalog, prayer, onlineStatus, windowsTheme } = state;
+  const { calendar, config, customEvents, remoteEvents, eventsMeta, prayer, windowsTheme } = state;
+
+  const activeDataset = useMemo(
+    () => getActiveDataset(remoteEvents),
+    [remoteEvents],
+  );
+
+  const eventFlags = useMemo(
+    () => ({
+      ShowIranEvents: config.ShowIranEvents,
+      ShowAncientEvents: config.ShowAncientEvents,
+      ShowInternationalEvents: config.ShowInternationalEvents,
+      ShowAfghanistanEvents: config.ShowAfghanistanEvents,
+    }),
+    [
+      config.ShowIranEvents,
+      config.ShowAncientEvents,
+      config.ShowInternationalEvents,
+      config.ShowAfghanistanEvents,
+    ],
+  );
 
   const todayShamsi: JalaliDate = useMemo(
     () => ({
@@ -125,8 +145,10 @@ export const PopupView: React.FC<PopupViewProps> = ({
   // Build month grid cells
   const monthCells = useMemo(
     () =>
-      buildJalaliMonthCells(viewYear, viewMonth, config.HijriOffset, eventCatalog),
-    [viewYear, viewMonth, config.HijriOffset, eventCatalog],
+      buildJalaliMonthCells(viewYear, viewMonth, config.HijriOffset, (s, h, g) =>
+        resolveEventsForDate(s, h, g, config.HijriOffset, activeDataset, eventFlags, customEvents),
+      ),
+    [viewYear, viewMonth, config.HijriOffset, activeDataset, eventFlags, customEvents],
   );
 
   // Selected day full dates (Solar, Lunar, Gregorian)
@@ -175,16 +197,20 @@ export const PopupView: React.FC<PopupViewProps> = ({
     };
   }, [isSelectedToday, selected, todayShamsi, calendar, config.HijriOffset]);
 
-  // Events for the selected day (online+custom for today; builtin+custom for other days)
-  const selectedEvents: EventItem[] = useMemo(() => {
-    if (isSelectedToday) return events;
-    return getEventsForDateFromCatalog(
-      selectedInfo.shamsi,
-      selectedInfo.hijri,
-      selectedInfo.greg,
-      eventCatalog,
-    );
-  }, [isSelectedToday, events, selectedInfo, eventCatalog]);
+  // Events for the selected day (persian-calendar/events + custom events.txt)
+  const selectedEvents: EventItem[] = useMemo(
+    () =>
+      resolveEventsForDate(
+        selectedInfo.shamsi,
+        selectedInfo.hijri,
+        selectedInfo.greg,
+        config.HijriOffset,
+        activeDataset,
+        eventFlags,
+        customEvents,
+      ),
+    [selectedInfo, config.HijriOffset, activeDataset, eventFlags, customEvents],
+  );
 
   const hasHoliday =
     selectedInfo.isFriday || selectedEvents.some((ev) => ev.isHoliday);
@@ -820,7 +846,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                   {isSelectedToday && (
                     <button
                       type="button"
-                      title="بروزرسانی رویدادهای امروز"
+                      title="بروزرسانی دیتابیس رویدادها از GitHub"
                       onClick={(e) => {
                         e.stopPropagation();
                         postToHost({ type: 'refreshEvents' });
@@ -829,7 +855,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <RefreshCw
-                        className={`w-3 h-3 ${onlineStatus.fetching ? 'animate-spin' : ''}`}
+                        className={`w-3 h-3 ${eventsMeta.updating ? 'animate-spin' : ''}`}
                       />
                     </button>
                   )}

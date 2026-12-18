@@ -14,14 +14,13 @@ SetWorkingDir(A_ScriptDir)
 
 global AppVersion  := "3.0.0"
 global IniPath     := A_ScriptDir "\settings.ini"
-global EventsPath  := A_ScriptDir "\events.txt"
-global CachePath   := A_ScriptDir "\events_cache.ini"
-global WebDistDir  := A_ScriptDir "\web\dist"
-global WebDataDir  := EnvGet("LOCALAPPDATA") "\ShamsiTray\WebView2"
-global StartupLnk  := A_Startup "\ShamsiTray.lnk"
-global VirtualHost := "app.local"
-
-global DefaultApiUrl := "https://holidayapi.ir/jalali/{y}/{m}/{d}"
+global EventsPath       := A_ScriptDir "\events.txt"
+global RemoteEventsPath := EnvGet("LOCALAPPDATA") "\ShamsiTray\events.json"
+global EventsSourceUrl  := "https://raw.githubusercontent.com/persian-calendar/events/main/events.json"
+global WebDistDir       := A_ScriptDir "\web\dist"
+global WebDataDir       := EnvGet("LOCALAPPDATA") "\ShamsiTray\WebView2"
+global StartupLnk       := A_Startup "\ShamsiTray.lnk"
+global VirtualHost      := "app.local"
 
 global FaMonths := ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"]
 global FaWeek   := ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه", "شنبه"]
@@ -59,31 +58,29 @@ global Cities := [
 ]
 
 global Config := {
-    ShowEvents:      1,
-    ShowPrayer:      1,
-    ShowHijri:       1,
-    ShowGregorian:   1,
-    UseOnlineEvents: 1,
-    EventsApiUrl:    DefaultApiUrl,
-    HoverDelayMs:    500,
-    CityIndex:       1,
-    HijriOffset:     0,
-    IconStyle:       "badge",
-    PopupTheme:      "fluent",
-    SyncWinScheme:   1,
-    SyncWinAccent:   1,
-    ColorScheme:     "dark",
-    CustomAccent:    "#0F766E"
+    ShowEvents:              1,
+    ShowPrayer:              1,
+    ShowHijri:               1,
+    ShowGregorian:           1,
+    ShowIranEvents:          1,
+    ShowAncientEvents:       1,
+    ShowInternationalEvents: 1,
+    ShowAfghanistanEvents:   0,
+    HoverDelayMs:            500,
+    CityIndex:               1,
+    HijriOffset:             0,
+    IconStyle:               "badge",
+    PopupTheme:              "fluent",
+    SyncWinScheme:           1,
+    SyncWinAccent:           1,
+    ColorScheme:             "dark",
+    CustomAccent:            "#0F766E"
 }
 
-global BuiltInEventsMap  := Map()
 global CustomEventsMap   := Map()
 global CustomEventsCount := 0
-global OnlineEvents      := []
-global OnlineEventsKey   := ""
-global OnlineEventsOk    := false
-global OnlineFetching    := false
-global OnlineLastError   := ""
+global RemoteEventsObj   := 0
+global RemoteEventsMeta  := { source: "bundled", updatedAt: "", count: 0, lastError: "", updating: false }
 
 ; WebView2 shared environment & controllers
 global WvEnv             := 0
@@ -139,8 +136,8 @@ Init() {
     }
 
     LoadConfig()
-    LoadAllEvents()
-    LoadCachedOnlineEvents()
+    LoadCustomEvents()
+    LoadRemoteEvents()
     BuildTrayMenu()
     A_IconTip := ""
     LastWinThemeSig := GetWindowsThemeSignature()
@@ -154,8 +151,6 @@ Init() {
     SetTimer(CheckDayChange, 30000)
     ; Warm up WebView2 popup silently after startup so first hover is instant
     SetTimer(() => EnsurePopupWebView(), -400)
-    if (Config.UseOnlineEvents)
-        SetTimer(() => FetchOnlineEventsIfNeeded(false), -1200)
 }
 
 CleanupWebViews(*) {
@@ -174,7 +169,7 @@ BuildTrayMenu() {
     A_TrayMenu.Delete()
     A_TrayMenu.Add("نمایش پاپ‌آپ", (*) => ShowPopupNearTray())
     A_TrayMenu.Add("تنظیمات و تم...", (*) => OpenSettings("theme"))
-    A_TrayMenu.Add("بروزرسانی رویدادهای آنلاین", (*) => ManualRefreshOnline())
+    A_TrayMenu.Add("بروزرسانی دیتابیس رویدادها", (*) => ManualRefreshEvents())
     A_TrayMenu.Add("ویرایش رویدادهای سفارشی", (*) => OpenEventsFile())
     A_TrayMenu.Add("بروزرسانی آیکون", (*) => RefreshAll())
     A_TrayMenu.Add()
@@ -186,10 +181,12 @@ BuildTrayMenu() {
     A_TrayMenu.Add("خروج", (*) => ExitApp())
 }
 
-ManualRefreshOnline() {
-    FetchOnlineEventsIfNeeded(true)
-    PushEventsUpdate()
-    SendToastToAll("رویدادهای روز بروزرسانی شد.")
+ManualRefreshEvents() {
+    ok := UpdateEventsFromGitHub()
+    if (ok)
+        SendToastToAll("دیتابیس رویدادها بروزرسانی شد (" RemoteEventsMeta.count " رویداد).")
+    else
+        SendToastToAll("بروزرسانی رویدادها ناموفق بود.", "warn")
 }
 
 ToggleStartup(*) {
@@ -210,15 +207,13 @@ RefreshIcon() {
 }
 
 RefreshAll() {
-    LoadAllEvents()
-    LoadCachedOnlineEvents()
+    LoadCustomEvents()
+    LoadRemoteEvents()
     RefreshIcon()
     if (PopupReady)
         PushFullState("popup")
     if (SettingsReady)
         PushFullState("settings")
-    if (Config.UseOnlineEvents)
-        SetTimer(() => FetchOnlineEventsIfNeeded(false), -200)
 }
 
 CheckDayChange() {
@@ -235,14 +230,15 @@ CheckDayChange() {
 ; ============================================================
 LoadConfig() {
     global Config, ValidThemes
-    Config.ShowEvents      := ClampInt(IniRead(IniPath, "Display", "ShowEvents", "1"), 0, 1, 1)
-    Config.ShowPrayer      := ClampInt(IniRead(IniPath, "Display", "ShowPrayer", "1"), 0, 1, 1)
-    Config.ShowHijri       := ClampInt(IniRead(IniPath, "Display", "ShowHijri", "1"), 0, 1, 1)
-    Config.ShowGregorian   := ClampInt(IniRead(IniPath, "Display", "ShowGregorian", "1"), 0, 1, 1)
-    Config.UseOnlineEvents := ClampInt(IniRead(IniPath, "Events",  "UseOnline", "1"), 0, 1, 1)
-    url := Trim(IniRead(IniPath, "Events", "ApiUrl", DefaultApiUrl))
-    Config.EventsApiUrl    := (url != "") ? url : DefaultApiUrl
-    Config.HoverDelayMs    := ClampInt(IniRead(IniPath, "Behavior", "HoverDelayMs", "500"), 150, 2000, 500)
+    Config.ShowEvents              := ClampInt(IniRead(IniPath, "Display", "ShowEvents", "1"), 0, 1, 1)
+    Config.ShowPrayer              := ClampInt(IniRead(IniPath, "Display", "ShowPrayer", "1"), 0, 1, 1)
+    Config.ShowHijri               := ClampInt(IniRead(IniPath, "Display", "ShowHijri", "1"), 0, 1, 1)
+    Config.ShowGregorian           := ClampInt(IniRead(IniPath, "Display", "ShowGregorian", "1"), 0, 1, 1)
+    Config.ShowIranEvents          := ClampInt(IniRead(IniPath, "Events",  "ShowIran", "1"), 0, 1, 1)
+    Config.ShowAncientEvents       := ClampInt(IniRead(IniPath, "Events",  "ShowAncient", "1"), 0, 1, 1)
+    Config.ShowInternationalEvents := ClampInt(IniRead(IniPath, "Events",  "ShowInternational", "1"), 0, 1, 1)
+    Config.ShowAfghanistanEvents   := ClampInt(IniRead(IniPath, "Events",  "ShowAfghanistan", "0"), 0, 1, 0)
+    Config.HoverDelayMs            := ClampInt(IniRead(IniPath, "Behavior", "HoverDelayMs", "500"), 150, 2000, 500)
     Config.CityIndex       := ClampInt(IniRead(IniPath, "Prayer",  "CityIndex", "1"), 1, Cities.Length, 1)
     Config.HijriOffset     := ClampInt(IniRead(IniPath, "Hijri",   "Offset", "0"), -2, 2, 0)
 
@@ -266,13 +262,15 @@ LoadConfig() {
 }
 
 SaveConfig() {
-    IniWrite(Config.ShowEvents,      IniPath, "Display",  "ShowEvents")
-    IniWrite(Config.ShowPrayer,      IniPath, "Display",  "ShowPrayer")
-    IniWrite(Config.ShowHijri,       IniPath, "Display",  "ShowHijri")
-    IniWrite(Config.ShowGregorian,   IniPath, "Display",  "ShowGregorian")
-    IniWrite(Config.UseOnlineEvents, IniPath, "Events",   "UseOnline")
-    IniWrite(Config.EventsApiUrl,    IniPath, "Events",   "ApiUrl")
-    IniWrite(Config.HoverDelayMs,    IniPath, "Behavior", "HoverDelayMs")
+    IniWrite(Config.ShowEvents,              IniPath, "Display",  "ShowEvents")
+    IniWrite(Config.ShowPrayer,              IniPath, "Display",  "ShowPrayer")
+    IniWrite(Config.ShowHijri,               IniPath, "Display",  "ShowHijri")
+    IniWrite(Config.ShowGregorian,           IniPath, "Display",  "ShowGregorian")
+    IniWrite(Config.ShowIranEvents,          IniPath, "Events",   "ShowIran")
+    IniWrite(Config.ShowAncientEvents,       IniPath, "Events",   "ShowAncient")
+    IniWrite(Config.ShowInternationalEvents, IniPath, "Events",   "ShowInternational")
+    IniWrite(Config.ShowAfghanistanEvents,   IniPath, "Events",   "ShowAfghanistan")
+    IniWrite(Config.HoverDelayMs,            IniPath, "Behavior", "HoverDelayMs")
     IniWrite(Config.CityIndex,       IniPath, "Prayer",   "CityIndex")
     IniWrite(Config.HijriOffset,     IniPath, "Hijri",    "Offset")
     IniWrite(Config.IconStyle,       IniPath, "Icon",     "Style")
@@ -699,11 +697,14 @@ PushFullState(targetView) {
 }
 
 PushEventsUpdate() {
+    global RemoteEventsObj, CustomEventsMap, CustomEventsCount
     payload := Map(
-        "type", "eventsUpdated",
+        "type", "eventsDatasetUpdated",
         "payload", Map(
-            "events", BuildEventsPayload(),
-            "onlineStatus", BuildOnlineStatusPayload()
+            "remoteEvents",      IsObject(RemoteEventsObj) ? RemoteEventsObj : JSON.null,
+            "customEvents",      CustomEventsMap,
+            "customEventsCount", CustomEventsCount,
+            "eventsMeta",        BuildEventsMetaPayload()
         )
     )
     if (PopupReady)
@@ -796,7 +797,7 @@ HandleWebMessage(args, viewName) {
             }
 
         case "refreshEvents":
-            SetTimer(ManualRefreshOnline, -10)
+            SetTimer(ManualRefreshEvents, -10)
 
         case "openEventsFile":
             SetTimer(OpenEventsFile, -10)
@@ -832,13 +833,14 @@ ApplyConfigPatch(m) {
         Config.ShowHijri := ClampInt(m["ShowHijri"], 0, 1, Config.ShowHijri)
     if m.Has("ShowGregorian")
         Config.ShowGregorian := ClampInt(m["ShowGregorian"], 0, 1, Config.ShowGregorian)
-    if m.Has("UseOnlineEvents")
-        Config.UseOnlineEvents := ClampInt(m["UseOnlineEvents"], 0, 1, Config.UseOnlineEvents)
-    if m.Has("EventsApiUrl") {
-        u := Trim(String(m["EventsApiUrl"]))
-        if (u != "")
-            Config.EventsApiUrl := u
-    }
+    if m.Has("ShowIranEvents")
+        Config.ShowIranEvents := ClampInt(m["ShowIranEvents"], 0, 1, Config.ShowIranEvents)
+    if m.Has("ShowAncientEvents")
+        Config.ShowAncientEvents := ClampInt(m["ShowAncientEvents"], 0, 1, Config.ShowAncientEvents)
+    if m.Has("ShowInternationalEvents")
+        Config.ShowInternationalEvents := ClampInt(m["ShowInternationalEvents"], 0, 1, Config.ShowInternationalEvents)
+    if m.Has("ShowAfghanistanEvents")
+        Config.ShowAfghanistanEvents := ClampInt(m["ShowAfghanistanEvents"], 0, 1, Config.ShowAfghanistanEvents)
     if m.Has("HoverDelayMs")
         Config.HoverDelayMs := ClampInt(m["HoverDelayMs"], 150, 2000, Config.HoverDelayMs)
     if m.Has("CityIndex")
@@ -894,13 +896,15 @@ BuildFullStatePayload(viewName) {
         "startupEnabled",    FileExist(StartupLnk) ? JSON.true : JSON.false,
         "customEventsCount", CustomEventsCount,
         "config", Map(
-            "ShowEvents",      Config.ShowEvents,
-            "ShowPrayer",      Config.ShowPrayer,
-            "ShowHijri",       Config.ShowHijri,
-            "ShowGregorian",   Config.ShowGregorian,
-            "UseOnlineEvents", Config.UseOnlineEvents,
-            "EventsApiUrl",    Config.EventsApiUrl,
-            "HoverDelayMs",    Config.HoverDelayMs,
+            "ShowEvents",              Config.ShowEvents,
+            "ShowPrayer",              Config.ShowPrayer,
+            "ShowHijri",               Config.ShowHijri,
+            "ShowGregorian",           Config.ShowGregorian,
+            "ShowIranEvents",          Config.ShowIranEvents,
+            "ShowAncientEvents",       Config.ShowAncientEvents,
+            "ShowInternationalEvents", Config.ShowInternationalEvents,
+            "ShowAfghanistanEvents",   Config.ShowAfghanistanEvents,
+            "HoverDelayMs",            Config.HoverDelayMs,
             "CityIndex",       Config.CityIndex,
             "HijriOffset",     Config.HijriOffset,
             "IconStyle",       Config.IconStyle,
@@ -945,32 +949,22 @@ BuildFullStatePayload(viewName) {
             "maghrib",   pt.maghrib,
             "midnight",  pt.midnight
         ),
-        "events",       BuildEventsPayload(),
-        "eventCatalog", BuildEventCatalogPayload(),
-        "onlineStatus", BuildOnlineStatusPayload(),
+        "customEvents", CustomEventsMap,
+        "remoteEvents", IsObject(RemoteEventsObj) ? RemoteEventsObj : JSON.null,
+        "eventsMeta",   BuildEventsMetaPayload(),
         "cities",       cityList
     )
 }
 
-BuildEventCatalogPayload() {
-    global BuiltInEventsMap, CustomEventsMap
+BuildEventsMetaPayload() {
+    global RemoteEventsMeta
     return Map(
-        "builtin", SerializeEventMap(BuiltInEventsMap),
-        "custom",  SerializeEventMap(CustomEventsMap)
+        "source",    RemoteEventsMeta.source,
+        "updatedAt", RemoteEventsMeta.updatedAt,
+        "count",     RemoteEventsMeta.count,
+        "lastError", RemoteEventsMeta.lastError,
+        "updating",  RemoteEventsMeta.updating ? JSON.true : JSON.false
     )
-}
-
-SerializeEventMap(srcMap) {
-    out := Map()
-    for k, arr in srcMap {
-        items := []
-        for desc in arr {
-            isHol := InStr(desc, "تعطیل") ? JSON.true : JSON.false
-            items.Push(Map("text", desc, "isHoliday", isHol))
-        }
-        out[k] := items
-    }
-    return out
 }
 
 BuildWindowsThemePayload() {
@@ -981,31 +975,6 @@ BuildWindowsThemePayload() {
         "transparencyEnabled",  raw.transparency ? JSON.true : JSON.false,
         "accentColor",          raw.accent,
         "accentPalette",        raw.palette
-    )
-}
-
-BuildEventsPayload() {
-    gy := Integer(A_YYYY), gm := Integer(A_MM), gd := Integer(A_DD)
-    shamsi := GregorianToJalali(gy, gm, gd)
-    hijri  := GregorianToHijri(gy, gm, gd, Config.HijriOffset)
-    rawList := GetDayEvents(shamsi, hijri, gy, gm, gd)
-    out := []
-    for item in rawList {
-        isHol := InStr(item, "تعطیل") ? JSON.true : JSON.false
-        out.Push(Map("text", item, "isHoliday", isHol))
-    }
-    return out
-}
-
-BuildOnlineStatusPayload() {
-    curKey := TodayJalaliKey()
-    src := (Config.UseOnlineEvents && OnlineEventsOk && OnlineEventsKey = curKey && OnlineEvents.Length > 0) ? "online" : "builtin"
-    return Map(
-        "ok",        OnlineEventsOk ? JSON.true : JSON.false,
-        "source",    src,
-        "key",       OnlineEventsKey,
-        "lastError", OnlineLastError,
-        "fetching",  OnlineFetching ? JSON.true : JSON.false
     )
 }
 
@@ -1323,67 +1292,42 @@ OpenEventsFile() {
 }
 
 ; ============================================================
-;  دریافت آنلاین رویدادها + کش UTF-16 روزانه
 ; ============================================================
-TodayJalaliKey() {
-    s := GregorianToJalali(Integer(A_YYYY), Integer(A_MM), Integer(A_DD))
-    return Format("{:04}/{:02}/{:02}", s.year, s.month, s.day)
-}
-
-LoadCachedOnlineEvents() {
-    global OnlineEvents, OnlineEventsKey, OnlineEventsOk
-    curKey := TodayJalaliKey()
-    OnlineEvents    := []
-    OnlineEventsKey := curKey
-    OnlineEventsOk  := false
-    if !FileExist(CachePath)
+;  مدیریت و بروزرسانی دیتابیس رویدادها از persian-calendar/events
+; ============================================================
+LoadRemoteEvents() {
+    global RemoteEventsObj, RemoteEventsMeta, RemoteEventsPath
+    RemoteEventsObj := 0
+    RemoteEventsMeta := { source: "bundled", updatedAt: "", count: 0, lastError: "", updating: false }
+    if !FileExist(RemoteEventsPath)
         return
     try {
-        status := IniRead(CachePath, curKey, "Status", "")
-        if (status = "OK") {
-            raw := IniRead(CachePath, curKey, "Items", "")
-            if (raw != "") {
-                for part in StrSplit(raw, "|||") {
-                    item := Trim(part)
-                    if (item != "")
-                        AddUnique(OnlineEvents, item)
-                }
-            }
-            OnlineEventsOk := true
+        raw := FileRead(RemoteEventsPath, "UTF-8")
+        parsed := JSON.parse(raw)
+        if (parsed is Map && parsed.Has("data") && parsed["data"] is Array && parsed["data"].Length > 0) {
+            RemoteEventsObj := parsed
+            RemoteEventsMeta.source    := "updated"
+            RemoteEventsMeta.updatedAt := parsed.Has("updatedAt") ? String(parsed["updatedAt"]) : ""
+            RemoteEventsMeta.count     := parsed["data"].Length
         }
     }
 }
 
-FetchOnlineEventsIfNeeded(force := false) {
-    global OnlineEvents, OnlineEventsKey, OnlineEventsOk, OnlineFetching, OnlineLastError
-    if (!Config.UseOnlineEvents && !force)
-        return
-    s := GregorianToJalali(Integer(A_YYYY), Integer(A_MM), Integer(A_DD))
-    curKey := Format("{:04}/{:02}/{:02}", s.year, s.month, s.day)
-    if (!force && OnlineEventsKey = curKey && OnlineEventsOk)
-        return
-
-    OnlineFetching  := true
-    OnlineLastError := ""
+UpdateEventsFromGitHub() {
+    global RemoteEventsObj, RemoteEventsMeta, RemoteEventsPath, EventsSourceUrl
+    RemoteEventsMeta.updating  := true
+    RemoteEventsMeta.lastError := ""
     PushEventsUpdate()
 
-    url := Config.EventsApiUrl
-    url := StrReplace(url, "{y}", String(s.year))
-    url := StrReplace(url, "{m}", String(s.month))
-    url := StrReplace(url, "{d}", String(s.day))
-
+    ok := false
     try {
         req := ComObject("WinHttp.WinHttpRequest.5.1")
-        req.SetTimeouts(1500, 1500, 2000, 2500)
-        req.Open("GET", url, false)
+        req.SetTimeouts(3000, 3000, 5000, 10000)
+        req.Open("GET", EventsSourceUrl, false)
         req.SetRequestHeader("User-Agent", "ShamsiTray/" AppVersion)
         req.Send()
-        if (req.Status != 200) {
-            OnlineLastError := "HTTP " req.Status
-            OnlineFetching := false
-            PushEventsUpdate()
-            return
-        }
+        if (req.Status != 200)
+            throw Error("HTTP " req.Status)
 
         stream := ComObject("ADODB.Stream")
         stream.Type := 1
@@ -1395,48 +1339,64 @@ FetchOnlineEventsIfNeeded(force := false) {
         body := stream.ReadText()
         stream.Close()
 
-        parsed := ParseEventsFromJson(body)
-        if !FileExist(CachePath)
-            FileAppend("", CachePath, "UTF-16")
+        raw := JSON.parse(body)
+        if !(raw is Map && raw.Has("data") && raw["data"] is Array && raw["data"].Length > 0)
+            throw Error("فرمت فایل events.json نامعتبر است.")
 
-        joined := ""
-        for idx, ev in parsed
-            joined .= (idx > 1 ? "|||" : "") ev
-
-        IniWrite("OK",   CachePath, curKey, "Status")
-        IniWrite(joined, CachePath, curKey, "Items")
-
-        OnlineEvents    := parsed
-        OnlineEventsKey := curKey
-        OnlineEventsOk  := true
-    } catch as e {
-        OnlineLastError := e.Message
-    }
-
-    OnlineFetching := false
-    PushEventsUpdate()
-}
-
-ParseEventsFromJson(jsonText) {
-    results := []
-    try {
-        data := JSON.parse(jsonText)
-        if (data is Map && data.Has("events") && data["events"] is Array) {
-            for ev in data["events"] {
-                if (ev is Map && ev.Has("description")) {
-                    desc := Trim(String(ev["description"]))
-                    if (desc = "")
-                        continue
-                    isHol := (ev.Has("is_holiday") && ev["is_holiday"]) ? true : false
-                    if (isHol && !InStr(desc, "تعطیل"))
-                        desc .= " (تعطیل)"
-                    AddUnique(results, desc)
-                }
-            }
-            return results
+        compactArr := []
+        for e in raw["data"] {
+            if !(e is Map && e.Has("title") && e.Has("calendar") && e.Has("rule"))
+                continue
+            item := Map(
+                "c",     String(e["calendar"]),
+                "t",     e.Has("type") ? String(e["type"]) : "Iran",
+                "r",     String(e["rule"]),
+                "m",     e.Has("month") ? Integer(e["month"]) : 1,
+                "title", Trim(String(e["title"])),
+                "h",     (e.Has("holiday") && e["holiday"]) ? JSON.true : JSON.false
+            )
+            if (e.Has("day") && e["day"] != "")
+                item["d"] := Integer(e["day"])
+            if (e.Has("year") && e["year"] != "")
+                item["y"] := Integer(e["year"])
+            if (e.Has("nth") && e["nth"] != "")
+                item["n"] := Integer(e["nth"])
+            if (e.Has("weekday") && e["weekday"] != "")
+                item["w"] := Integer(e["weekday"])
+            if (e.Has("offset") && e["offset"] != "")
+                item["o"] := Integer(e["offset"])
+            compactArr.Push(item)
         }
+
+        if (compactArr.Length = 0)
+            throw Error("هیچ رویداد معتبری در فایل یافت نشد.")
+
+        updatedAt := Format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", A_Year, A_Mon, A_MDay, A_Hour, A_Min, A_Sec)
+        dataset := Map(
+            "source",    EventsSourceUrl,
+            "updatedAt", updatedAt,
+            "count",     compactArr.Length,
+            "data",      compactArr
+        )
+
+        SplitPath(RemoteEventsPath, , &parentDir)
+        if !DirExist(parentDir)
+            DirCreate(parentDir)
+        try FileDelete(RemoteEventsPath)
+        FileAppend(JSON.stringify(dataset, 0), RemoteEventsPath, "UTF-8")
+
+        RemoteEventsObj            := dataset
+        RemoteEventsMeta.source    := "updated"
+        RemoteEventsMeta.updatedAt := updatedAt
+        RemoteEventsMeta.count     := compactArr.Length
+        ok := true
+    } catch as e {
+        RemoteEventsMeta.lastError := e.Message
     }
-    return results
+
+    RemoteEventsMeta.updating := false
+    PushEventsUpdate()
+    return ok
 }
 
 ; ============================================================
@@ -1783,223 +1743,29 @@ FormatTimeHM24(h) {
 }
 
 ; ============================================================
-;  دیتابیس داخلی مناسبت‌های رسمی + بارگذاری events.txt
+;  بارگذاری رویدادهای سفارشی کاربر (events.txt)
 ; ============================================================
-LoadAllEvents() {
-    global BuiltInEventsMap, CustomEventsMap, CustomEventsCount
-    BuiltInEventsMap  := Map()
+LoadCustomEvents() {
+    global CustomEventsMap, CustomEventsCount
     CustomEventsMap   := Map()
     CustomEventsCount := 0
-
-    ; --- مناسبت‌های رسمی شمسی ---
-    AddMapEvent(BuiltInEventsMap, "S:01/01", "جشن نوروز و آغاز سال نو (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:01/02", "عید نوروز (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:01/03", "عید نوروز (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:01/04", "عید نوروز (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:01/06", "روز امید، روز شادباش‌نویسی")
-    AddMapEvent(BuiltInEventsMap, "S:01/10", "جشن آبان‌گاه")
-    AddMapEvent(BuiltInEventsMap, "S:01/12", "روز جمهوری اسلامی (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:01/13", "جشن سیزده‌بدر (روز طبیعت) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:01/17", "جشن سروشگان")
-    AddMapEvent(BuiltInEventsMap, "S:01/19", "جشن فروردینگان")
-    AddMapEvent(BuiltInEventsMap, "S:01/20", "روز ملی فناوری هسته‌ای")
-    AddMapEvent(BuiltInEventsMap, "S:01/23", "روز دندانپزشک")
-    AddMapEvent(BuiltInEventsMap, "S:01/25", "روز بزرگداشت عطار نیشابوری")
-    AddMapEvent(BuiltInEventsMap, "S:01/29", "روز ارتش جمهوری اسلامی ایران")
-
-    AddMapEvent(BuiltInEventsMap, "S:02/01", "روز بزرگداشت سعدی")
-    AddMapEvent(BuiltInEventsMap, "S:02/03", "روز بزرگداشت شیخ بهایی / روز معماری")
-    AddMapEvent(BuiltInEventsMap, "S:02/09", "روز شوراها")
-    AddMapEvent(BuiltInEventsMap, "S:02/10", "روز ملی خلیج فارس")
-    AddMapEvent(BuiltInEventsMap, "S:02/12", "روز معلم")
-    AddMapEvent(BuiltInEventsMap, "S:02/15", "روز بزرگداشت شیخ صدوق / جشن میانه بهار")
-    AddMapEvent(BuiltInEventsMap, "S:02/17", "روز اسناد ملی و میراث مکتوب")
-    AddMapEvent(BuiltInEventsMap, "S:02/25", "روز بزرگداشت فردوسی / روز پاسداشت زبان فارسی")
-    AddMapEvent(BuiltInEventsMap, "S:02/28", "روز بزرگداشت حکیم عمر خیام")
-
-    AddMapEvent(BuiltInEventsMap, "S:03/01", "روز بهره‌وری و بزرگداشت ملاصدرا")
-    AddMapEvent(BuiltInEventsMap, "S:03/03", "فتح خرمشهر / روز مقاومت، ایثار و پیروزی")
-    AddMapEvent(BuiltInEventsMap, "S:03/14", "رحلت حضرت امام خمینی (ره) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:03/15", "قیام ۱۵ خرداد (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:03/20", "روز جهانی صنایع دستی")
-    AddMapEvent(BuiltInEventsMap, "S:03/25", "روز گل و گیاه")
-    AddMapEvent(BuiltInEventsMap, "S:03/27", "روز جهاد کشاورزی")
-
-    AddMapEvent(BuiltInEventsMap, "S:04/01", "روز اصناف / جشن آب‌پاشونک")
-    AddMapEvent(BuiltInEventsMap, "S:04/07", "روز قوه قضائیه")
-    AddMapEvent(BuiltInEventsMap, "S:04/08", "روز مبارزه با سلاح‌های شیمیایی و میکروبی")
-    AddMapEvent(BuiltInEventsMap, "S:04/10", "روز صنعت و معدن")
-    AddMapEvent(BuiltInEventsMap, "S:04/13", "جشن تیرگان")
-    AddMapEvent(BuiltInEventsMap, "S:04/14", "روز قلم")
-    AddMapEvent(BuiltInEventsMap, "S:04/22", "بزرگداشت محمدبن موسی خوارزمی / روز فناوری اطلاعات")
-    AddMapEvent(BuiltInEventsMap, "S:04/25", "روز بهزیستی و تامین اجتماعی")
-
-    AddMapEvent(BuiltInEventsMap, "S:05/06", "روز ترویج آموزش‌های فنی و حرفه‌ای")
-    AddMapEvent(BuiltInEventsMap, "S:05/07", "جشن امردادگان")
-    AddMapEvent(BuiltInEventsMap, "S:05/08", "روز بزرگداشت شیخ شهاب‌الدین سهروردی")
-    AddMapEvent(BuiltInEventsMap, "S:05/10", "جشن چله تابستان")
-    AddMapEvent(BuiltInEventsMap, "S:05/14", "صدور فرمان مشروطیت")
-    AddMapEvent(BuiltInEventsMap, "S:05/17", "روز خبرنگار")
-    AddMapEvent(BuiltInEventsMap, "S:05/30", "روز بزرگداشت علامه مجلسی")
-
-    AddMapEvent(BuiltInEventsMap, "S:06/01", "روز بزرگداشت ابوعلی سینا / روز پزشک")
-    AddMapEvent(BuiltInEventsMap, "S:06/02", "آغاز هفته دولت")
-    AddMapEvent(BuiltInEventsMap, "S:06/04", "روز کارمند / جشن شهریورگان")
-    AddMapEvent(BuiltInEventsMap, "S:06/05", "روز بزرگداشت زکریای رازی / روز داروساز")
-    AddMapEvent(BuiltInEventsMap, "S:06/08", "روز مبارزه با تروریسم")
-    AddMapEvent(BuiltInEventsMap, "S:06/11", "روز صنعت چاپ")
-    AddMapEvent(BuiltInEventsMap, "S:06/13", "روز بزرگداشت ابوریحان بیرونی / روز تعاون")
-    AddMapEvent(BuiltInEventsMap, "S:06/17", "قیام ۱۷ شهریور")
-    AddMapEvent(BuiltInEventsMap, "S:06/21", "روز سینما")
-    AddMapEvent(BuiltInEventsMap, "S:06/27", "روز شعر و ادب فارسی / بزرگداشت استاد شهریار")
-    AddMapEvent(BuiltInEventsMap, "S:06/31", "آغاز هفته دفاع مقدس")
-
-    AddMapEvent(BuiltInEventsMap, "S:07/01", "آغاز سال تحصیلی")
-    AddMapEvent(BuiltInEventsMap, "S:07/07", "روز آتش‌نشانی و ایمنی / بزرگداشت شمس تبریزی")
-    AddMapEvent(BuiltInEventsMap, "S:07/08", "روز بزرگداشت مولوی")
-    AddMapEvent(BuiltInEventsMap, "S:07/13", "روز نیروی انتظامی")
-    AddMapEvent(BuiltInEventsMap, "S:07/14", "روز دامپزشکی")
-    AddMapEvent(BuiltInEventsMap, "S:07/16", "روز ملی کودک / جشن مهرگان")
-    AddMapEvent(BuiltInEventsMap, "S:07/20", "روز بزرگداشت حافظ")
-    AddMapEvent(BuiltInEventsMap, "S:07/24", "روز پیوند اولیا و مربیان")
-    AddMapEvent(BuiltInEventsMap, "S:07/26", "روز تربیت بدنی و ورزش")
-    AddMapEvent(BuiltInEventsMap, "S:07/29", "روز ملی صادرات")
-
-    AddMapEvent(BuiltInEventsMap, "S:08/01", "روز آمار و برنامه‌ریزی")
-    AddMapEvent(BuiltInEventsMap, "S:08/08", "روز نوجوان و بسیج دانش‌آموزی")
-    AddMapEvent(BuiltInEventsMap, "S:08/10", "جشن آبانگان")
-    AddMapEvent(BuiltInEventsMap, "S:08/13", "روز دانش‌آموز / روز ملی مبارزه با استکبار جهانی")
-    AddMapEvent(BuiltInEventsMap, "S:08/14", "روز فرهنگ عمومی")
-    AddMapEvent(BuiltInEventsMap, "S:08/15", "جشن میانه پاییز")
-    AddMapEvent(BuiltInEventsMap, "S:08/18", "روز ملی کیفیت")
-    AddMapEvent(BuiltInEventsMap, "S:08/24", "روز کتاب و کتابخوانی / بزرگداشت علامه طباطبایی")
-
-    AddMapEvent(BuiltInEventsMap, "S:09/01", "آذر جشن")
-    AddMapEvent(BuiltInEventsMap, "S:09/05", "روز بسیج مستضعفان")
-    AddMapEvent(BuiltInEventsMap, "S:09/07", "روز نیروی دریایی")
-    AddMapEvent(BuiltInEventsMap, "S:09/09", "جشن آذرگان")
-    AddMapEvent(BuiltInEventsMap, "S:09/10", "روز مجلس (شهادت آیت‌الله مدرس)")
-    AddMapEvent(BuiltInEventsMap, "S:09/13", "روز بیمه")
-    AddMapEvent(BuiltInEventsMap, "S:09/15", "روز حسابدار")
-    AddMapEvent(BuiltInEventsMap, "S:09/16", "روز دانشجو")
-    AddMapEvent(BuiltInEventsMap, "S:09/25", "روز پژوهش")
-    AddMapEvent(BuiltInEventsMap, "S:09/26", "روز حمل و نقل و رانندگان")
-    AddMapEvent(BuiltInEventsMap, "S:09/27", "روز وحدت حوزه و دانشگاه")
-    AddMapEvent(BuiltInEventsMap, "S:09/27", "روز جهان عاری از خشونت و افراطی‌گری")
-    AddMapEvent(BuiltInEventsMap, "S:09/30", "شب یلدا (جشن چله)")
-
-    AddMapEvent(BuiltInEventsMap, "S:10/05", "روز ایمنی در برابر زلزله")
-    AddMapEvent(BuiltInEventsMap, "S:10/13", "سالروز شهادت سردار قاسم سلیمانی / روز جهانی مقاومت")
-    AddMapEvent(BuiltInEventsMap, "S:10/15", "جشن دی به مهر")
-    AddMapEvent(BuiltInEventsMap, "S:10/20", "سالروز شهادت امیرکبیر")
-
-    AddMapEvent(BuiltInEventsMap, "S:11/10", "جشن سده")
-    AddMapEvent(BuiltInEventsMap, "S:11/12", "بازگشت امام خمینی (ره) به ایران / آغاز دهه فجر")
-    AddMapEvent(BuiltInEventsMap, "S:11/15", "جشن میانه زمستان")
-    AddMapEvent(BuiltInEventsMap, "S:11/19", "روز نیروی هوایی")
-    AddMapEvent(BuiltInEventsMap, "S:11/22", "پیروزی انقلاب اسلامی (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "S:11/29", "جشن سپندارمذگان (روز عشق ایرانی)")
-
-    AddMapEvent(BuiltInEventsMap, "S:12/05", "روز بزرگداشت خواجه نصیرالدین طوسی / روز مهندس")
-    AddMapEvent(BuiltInEventsMap, "S:12/08", "روز امور تربیتی و تربیت اسلامی")
-    AddMapEvent(BuiltInEventsMap, "S:12/14", "روز احسان و نیکوکاری")
-    AddMapEvent(BuiltInEventsMap, "S:12/15", "روز درختکاری")
-    AddMapEvent(BuiltInEventsMap, "S:12/18", "روز بزرگداشت سیدجمال‌الدین اسدآبادی")
-    AddMapEvent(BuiltInEventsMap, "S:12/20", "روز راهیان نور")
-    AddMapEvent(BuiltInEventsMap, "S:12/25", "روز بزرگداشت پروین اعتصامی")
-    AddMapEvent(BuiltInEventsMap, "S:12/29", "روز ملی شدن صنعت نفت (تعطیل)")
-
-    ; --- مناسبت‌های رسمی قمری ---
-    AddMapEvent(BuiltInEventsMap, "Q:01/01", "آغاز سال نو هجری قمری")
-    AddMapEvent(BuiltInEventsMap, "Q:01/09", "تاسوعای حسینی (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:01/10", "عاشورای حسینی (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:01/25", "شهادت امام سجاد (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:02/07", "ولادت امام موسی کاظم (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:02/20", "اربعین حسینی (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:02/28", "رحلت پیامبر اکرم (ص) و شهادت امام حسن (ع) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:02/30", "شهادت امام رضا (ع) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:03/08", "شهادت امام حسن عسکری (ع) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:03/09", "آغاز امامت حضرت ولی‌عصر (عج)")
-    AddMapEvent(BuiltInEventsMap, "Q:03/17", "میلاد پیامبر اکرم (ص) و امام صادق (ع) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:04/08", "ولادت امام حسن عسکری (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:04/10", "وفات حضرت معصومه (س)")
-    AddMapEvent(BuiltInEventsMap, "Q:05/05", "ولادت حضرت زینب (س) و روز پرستار")
-    AddMapEvent(BuiltInEventsMap, "Q:06/03", "شهادت حضرت فاطمه زهرا (س) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:06/20", "ولادت حضرت فاطمه زهرا (س) و روز مادر")
-    AddMapEvent(BuiltInEventsMap, "Q:07/01", "ولادت امام محمد باقر (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:07/03", "شهادت امام علی‌النقی (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:07/10", "ولادت امام محمد تقی (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:07/13", "ولادت حضرت علی (ع) و روز پدر (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:07/15", "وفات حضرت زینب (س)")
-    AddMapEvent(BuiltInEventsMap, "Q:07/25", "شهادت امام موسی کاظم (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:07/27", "عید مبعث پیامبر اکرم (ص) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:08/03", "ولادت امام حسین (ع) و روز پاسدار")
-    AddMapEvent(BuiltInEventsMap, "Q:08/04", "ولادت حضرت ابوالفضل العباس (ع) و روز جانباز")
-    AddMapEvent(BuiltInEventsMap, "Q:08/05", "ولادت امام سجاد (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:08/11", "ولادت حضرت علی‌اکبر (ع) و روز جوان")
-    AddMapEvent(BuiltInEventsMap, "Q:08/15", "نیمه شعبان و ولادت حضرت مهدی (عج) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:09/15", "ولادت امام حسن مجتبی (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:09/18", "شب قدر")
-    AddMapEvent(BuiltInEventsMap, "Q:09/19", "ضربت خوردن حضرت علی (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:09/20", "شب قدر")
-    AddMapEvent(BuiltInEventsMap, "Q:09/21", "شهادت حضرت علی (ع) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:09/22", "شب قدر")
-    AddMapEvent(BuiltInEventsMap, "Q:10/01", "عید سعید فطر (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:10/02", "تعطیلات عید سعید فطر (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:10/25", "شهادت امام جعفر صادق (ع) (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:11/01", "ولادت حضرت معصومه (س) و روز دختر")
-    AddMapEvent(BuiltInEventsMap, "Q:11/11", "ولادت امام رضا (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:11/30", "شهادت امام محمد تقی (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:12/01", "سالروز ازدواج حضرت علی (ع) و حضرت فاطمه (س)")
-    AddMapEvent(BuiltInEventsMap, "Q:12/07", "شهادت امام محمد باقر (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:12/09", "روز عرفه")
-    AddMapEvent(BuiltInEventsMap, "Q:12/10", "عید سعید قربان (تعطیل)")
-    AddMapEvent(BuiltInEventsMap, "Q:12/15", "ولادت امام علی‌النقی (ع)")
-    AddMapEvent(BuiltInEventsMap, "Q:12/18", "عید سعید غدیر خم (تعطیل)")
-
-    ; --- مناسبت‌های جهانی (میلادی) ---
-    AddMapEvent(BuiltInEventsMap, "G:01/01", "آغاز سال نو میلادی")
-    AddMapEvent(BuiltInEventsMap, "G:02/21", "روز جهانی زبان مادری")
-    AddMapEvent(BuiltInEventsMap, "G:03/08", "روز جهانی زنان")
-    AddMapEvent(BuiltInEventsMap, "G:03/21", "روز جهانی جنگل‌ها / روز جهانی شعر")
-    AddMapEvent(BuiltInEventsMap, "G:03/22", "روز جهانی آب")
-    AddMapEvent(BuiltInEventsMap, "G:04/07", "روز جهانی بهداشت")
-    AddMapEvent(BuiltInEventsMap, "G:04/22", "روز جهانی زمین پاک")
-    AddMapEvent(BuiltInEventsMap, "G:05/01", "روز جهانی کارگر")
-    AddMapEvent(BuiltInEventsMap, "G:05/08", "روز جهانی صلیب سرخ و هلال احمر")
-    AddMapEvent(BuiltInEventsMap, "G:06/05", "روز جهانی محیط زیست")
-    AddMapEvent(BuiltInEventsMap, "G:08/12", "روز جهانی جوانان")
-    AddMapEvent(BuiltInEventsMap, "G:09/21", "روز جهانی صلح")
-    AddMapEvent(BuiltInEventsMap, "G:09/27", "روز جهانی گردشگری")
-    AddMapEvent(BuiltInEventsMap, "G:10/01", "روز جهانی سالمندان")
-    AddMapEvent(BuiltInEventsMap, "G:10/05", "روز جهانی معلم")
-    AddMapEvent(BuiltInEventsMap, "G:10/16", "روز جهانی غذا")
-    AddMapEvent(BuiltInEventsMap, "G:11/14", "روز جهانی دیابت")
-    AddMapEvent(BuiltInEventsMap, "G:11/20", "روز جهانی کودک")
-    AddMapEvent(BuiltInEventsMap, "G:12/01", "روز جهانی ایدز")
-    AddMapEvent(BuiltInEventsMap, "G:12/03", "روز جهانی افراد دارای معلولیت")
-    AddMapEvent(BuiltInEventsMap, "G:12/10", "روز جهانی حقوق بشر")
-    AddMapEvent(BuiltInEventsMap, "G:12/18", "روز جهانی مهاجران / روز جهانی زبان عربی")
-    AddMapEvent(BuiltInEventsMap, "G:12/25", "زادروز حضرت عیسی مسیح (ع) / کریسمس")
-
-    ; --- رویدادهای سفارشی کاربر ---
-    if FileExist(EventsPath) {
-        try {
-            content := FileRead(EventsPath, "UTF-8")
-            for rawLine in StrSplit(content, "`n", "`r") {
-                line := Trim(rawLine)
-                if (line = "" || SubStr(line, 1, 1) = ";")
-                    continue
-                eqPos := InStr(line, "=")
-                if (eqPos < 6)
-                    continue
-                rawKey := Trim(SubStr(line, 1, eqPos - 1))
-                desc   := Trim(SubStr(line, eqPos + 1))
-                if (desc != "" && RegExMatch(rawKey, "^([SQG]):(\d{1,2})/(\d{1,2})$", &m)) {
-                    normKey := m[1] ":" Format("{:02}/{:02}", Integer(m[2]), Integer(m[3]))
-                    AddMapEvent(CustomEventsMap, normKey, desc)
-                    CustomEventsCount += 1
-                }
+    if !FileExist(EventsPath)
+        return
+    try {
+        content := FileRead(EventsPath, "UTF-8")
+        for rawLine in StrSplit(content, "`n", "`r") {
+            line := Trim(rawLine)
+            if (line = "" || SubStr(line, 1, 1) = ";")
+                continue
+            eqPos := InStr(line, "=")
+            if (eqPos < 6)
+                continue
+            rawKey := Trim(SubStr(line, 1, eqPos - 1))
+            desc   := Trim(SubStr(line, eqPos + 1))
+            if (desc != "" && RegExMatch(rawKey, "^([SQG]):(\d{1,2})/(\d{1,2})$", &m)) {
+                normKey := m[1] ":" Format("{:02}/{:02}", Integer(m[2]), Integer(m[3]))
+                AddMapEvent(CustomEventsMap, normKey, desc)
+                CustomEventsCount += 1
             }
         }
     }
@@ -2017,39 +1783,6 @@ AddUnique(arr, val) {
             return
     }
     arr.Push(val)
-}
-
-GetDayEvents(shamsi, hijri, gy, gm, gd) {
-    list := []
-    curKey := Format("{:04}/{:02}/{:02}", shamsi.year, shamsi.month, shamsi.day)
-
-    if (Config.UseOnlineEvents && OnlineEventsOk && OnlineEventsKey = curKey && OnlineEvents.Length > 0) {
-        for item in OnlineEvents
-            AddUnique(list, item)
-    } else {
-        for k in [
-            "S:" Format("{:02}/{:02}", shamsi.month, shamsi.day),
-            "Q:" Format("{:02}/{:02}", hijri.month,  hijri.day),
-            "G:" Format("{:02}/{:02}", gm,           gd)
-        ] {
-            if BuiltInEventsMap.Has(k) {
-                for item in BuiltInEventsMap[k]
-                    AddUnique(list, item)
-            }
-        }
-    }
-
-    for k in [
-        "S:" Format("{:02}/{:02}", shamsi.month, shamsi.day),
-        "Q:" Format("{:02}/{:02}", hijri.month,  hijri.day),
-        "G:" Format("{:02}/{:02}", gm,           gd)
-    ] {
-        if CustomEventsMap.Has(k) {
-            for item in CustomEventsMap[k]
-                AddUnique(list, item)
-        }
-    }
-    return list
 }
 
 ; ============================================================

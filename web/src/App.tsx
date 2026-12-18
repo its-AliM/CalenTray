@@ -8,6 +8,7 @@ import {
   postToHost,
 } from './bridge';
 import { resolveTheme } from './themes';
+import { BUNDLED_EVENTS } from './events';
 import { getLocalNowMinutes } from './utils';
 import { PopupView } from './components/PopupView';
 import { SettingsView } from './components/SettingsView';
@@ -31,13 +32,24 @@ export default function App() {
   useEffect(() => {
     const unsub = onHostMessage((msg) => {
       switch (msg.type) {
-        case 'state':
-          setState(msg.payload);
+        case 'state': {
+          const payload = msg.payload;
+          const meta =
+            payload.eventsMeta?.source === 'updated' && payload.eventsMeta.count > 0
+              ? payload.eventsMeta
+              : {
+                  ...payload.eventsMeta,
+                  source: 'bundled' as const,
+                  count: BUNDLED_EVENTS.data.length,
+                  updatedAt: BUNDLED_EVENTS.updatedAt,
+                };
+          setState({ ...payload, eventsMeta: meta });
           setPreviewConfig(null);
-          setNowMinutes(msg.payload.nowMinutes ?? getLocalNowMinutes());
-          if (msg.payload.initialTab) setActiveTab(msg.payload.initialTab);
+          setNowMinutes(payload.nowMinutes ?? getLocalNowMinutes());
+          if (payload.initialTab) setActiveTab(payload.initialTab);
           setHasHostState(true);
           break;
+        }
         case 'theme':
           setState((prev) => ({
             ...prev,
@@ -48,13 +60,35 @@ export default function App() {
           setNowMinutes(msg.payload.nowMinutes ?? getLocalNowMinutes());
           setShowToken(msg.payload.showToken);
           break;
-        case 'eventsUpdated':
+        case 'eventsDatasetUpdated': {
+          const incomingMeta = msg.payload.eventsMeta;
+          const nextMeta =
+            incomingMeta?.source === 'updated' && incomingMeta.count > 0
+              ? incomingMeta
+              : {
+                  ...incomingMeta,
+                  source: 'bundled' as const,
+                  count: BUNDLED_EVENTS.data.length,
+                  updatedAt: BUNDLED_EVENTS.updatedAt,
+                };
           setState((prev) => ({
             ...prev,
-            events: msg.payload.events,
-            onlineStatus: msg.payload.onlineStatus,
+            remoteEvents:
+              msg.payload.remoteEvents !== undefined
+                ? msg.payload.remoteEvents
+                : prev.remoteEvents,
+            customEvents:
+              msg.payload.customEvents !== undefined
+                ? msg.payload.customEvents
+                : prev.customEvents,
+            customEventsCount:
+              msg.payload.customEventsCount !== undefined
+                ? msg.payload.customEventsCount
+                : prev.customEventsCount,
+            eventsMeta: nextMeta,
           }));
           break;
+        }
         case 'setTab':
           setActiveTab(msg.payload.tab);
           break;

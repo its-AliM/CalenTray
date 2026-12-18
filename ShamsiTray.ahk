@@ -99,7 +99,7 @@ global PopupShowPending  := false
 global PopupVisible      := false
 global PopupInteracting  := false
 global PopupLogicalW     := 356
-global PopupLogicalH     := 440
+global PopupLogicalH     := 560
 global PopupLastDpr      := 0.0
 global PopupShowToken    := 0
 global PopupRect         := { left: 0, top: 0, right: 0, bottom: 0 }
@@ -533,7 +533,7 @@ EnsurePopupWebView() {
         g.MarginX := 0
         g.MarginY := 0
         g.Show("Hide w" PopupLogicalW " h" PopupLogicalH)
-        ApplyModernFrame(g.Hwnd)
+        ApplyModernFrame(g.Hwnd, true)
         PopupGui := g
     }
 
@@ -946,9 +946,31 @@ BuildFullStatePayload(viewName) {
             "midnight",  pt.midnight
         ),
         "events",       BuildEventsPayload(),
+        "eventCatalog", BuildEventCatalogPayload(),
         "onlineStatus", BuildOnlineStatusPayload(),
         "cities",       cityList
     )
+}
+
+BuildEventCatalogPayload() {
+    global BuiltInEventsMap, CustomEventsMap
+    return Map(
+        "builtin", SerializeEventMap(BuiltInEventsMap),
+        "custom",  SerializeEventMap(CustomEventsMap)
+    )
+}
+
+SerializeEventMap(srcMap) {
+    out := Map()
+    for k, arr in srcMap {
+        items := []
+        for desc in arr {
+            isHol := InStr(desc, "تعطیل") ? JSON.true : JSON.false
+            items.Push(Map("text", desc, "isHoliday", isHol))
+        }
+        out[k] := items
+    }
+    return out
 }
 
 BuildWindowsThemePayload() {
@@ -1114,6 +1136,7 @@ ShowHoverPopup(mx, my, trayHwnd, trayUid) {
     PopupInteracting := false
     try PopupCore.MemoryUsageTargetLevel := WebView2.MEMORY_USAGE_TARGET_LEVEL.NORMAL
     PositionAndResizePopup(mx, my, trayHwnd, trayUid, false)
+    DllCall("user32\ShowWindow", "Ptr", PopupGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
     try {
         PopupCtrl.IsVisible := true
     } catch {
@@ -1165,7 +1188,7 @@ PositionAndResizePopup(mx, my, trayHwnd, trayUid, onlyReposition := false) {
 
     ; SWP_NOACTIVATE (0x0010) | SWP_SHOWWINDOW (0x0040)
     DllCall("SetWindowPos", "Ptr", PopupGui.Hwnd, "Ptr", -1, "Int", px, "Int", py, "Int", pw, "Int", ph, "UInt", 0x0050)
-    ApplyRoundedRegionIfWin10(PopupGui.Hwnd, pw, ph, Round(12 * scale))
+    ApplyRoundedRegion(PopupGui.Hwnd, pw, ph, Round(16 * scale))
     SafeFillCtrl(PopupCtrl, PopupGui.Hwnd)
 
     IconRect  := icon
@@ -2049,6 +2072,7 @@ IsLightTheme(valName := "AppsUseLightTheme") {
 }
 
 UpdateWindowChrome(g, ctrl) {
+    global PopupGui
     if !IsObject(g)
         return
     bgHex := GetActiveBaseBgHex()
@@ -2056,29 +2080,42 @@ UpdateWindowChrome(g, ctrl) {
     if IsObject(ctrl) {
         try ctrl.DefaultBackgroundColor := ColorToWv2(bgHex, 255)
     }
-    ApplyModernFrame(g.Hwnd)
+    isPopup := (IsObject(PopupGui) && g.Hwnd = PopupGui.Hwnd)
+    ApplyModernFrame(g.Hwnd, isPopup)
 }
 
-ApplyModernFrame(hwnd) {
+ApplyModernFrame(hwnd, isPopup := false) {
     if (VerCompare(A_OSVersion, "10.0.22000") >= 0) {
         try {
-            pref := 2 ; DWMWCP_ROUND
-            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 33, "Int*", pref, "Int", 4)
+            if (isPopup) {
+                ; Use custom 16px rounded region without sharp 8px DWM border
+                pref := 1 ; DWMWCP_DONOTROUND
+                DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 33, "Int*", pref, "Int", 4)
+                none := 0xFFFFFFFE ; DWMWA_COLOR_NONE
+                DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 34, "UInt*", none, "Int", 4)
+            } else {
+                pref := 2 ; DWMWCP_ROUND
+                DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 33, "Int*", pref, "Int", 4)
+                borderCol := (GetActiveScheme() = "dark") ? ColorToColorRef("#3A3F4B") : ColorToColorRef("#D5DBE5")
+                DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 34, "UInt*", borderCol, "Int", 4)
+            }
             isDark := (GetActiveScheme() = "dark") ? 1 : 0
             DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 20, "Int*", isDark, "Int", 4)
-            borderCol := (GetActiveScheme() = "dark") ? ColorToColorRef("#3A3F4B") : ColorToColorRef("#D5DBE5")
-            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 34, "UInt*", borderCol, "Int", 4)
         }
+    }
+}
+
+ApplyRoundedRegion(hwnd, w, h, radius) {
+    try {
+        d := radius * 2
+        rgn := DllCall("gdi32\CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", w + 1, "Int", h + 1, "Int", d, "Int", d, "Ptr")
+        DllCall("user32\SetWindowRgn", "Ptr", hwnd, "Ptr", rgn, "Int", 1)
     }
 }
 
 ApplyRoundedRegionIfWin10(hwnd, w, h, r) {
-    if (VerCompare(A_OSVersion, "10.0.22000") < 0) {
-        try {
-            rgn := DllCall("gdi32\CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", w + 1, "Int", h + 1, "Int", r, "Int", r, "Ptr")
-            DllCall("user32\SetWindowRgn", "Ptr", hwnd, "Ptr", rgn, "Int", 1)
-        }
-    }
+    if (VerCompare(A_OSVersion, "10.0.22000") < 0)
+        ApplyRoundedRegion(hwnd, w, h, r)
 }
 
 GetWindowDpi(hwnd) {

@@ -3,23 +3,25 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Copy,
   MapPin,
   Monitor,
   Moon,
+  MoonStar,
   Palette,
   RefreshCw,
   Settings,
   Sparkles,
+  Stars,
   Sun,
   Sunrise,
   Sunset,
-  MoonStar,
-  Stars,
 } from 'lucide-react';
-import type { AppConfig, AppState, PopupThemeId } from '../types';
+import type { AppConfig, AppState, EventItem, PopupThemeId } from '../types';
 import { THEME_PRESETS, type ResolvedTheme } from '../themes';
 import {
   formatNumericDate,
@@ -29,6 +31,21 @@ import {
   toPersianDigits,
   type PrayerKey,
 } from '../utils';
+import {
+  FA_MONTHS,
+  FA_WEEKDAYS,
+  FA_WEEK_SHORT,
+  G_MONTHS,
+  G_WEEKDAYS,
+  H_MONTHS,
+  buildJalaliMonthCells,
+  getAhkWeekday,
+  getEventsForDateFromCatalog,
+  gregorianToHijri,
+  jalaliToGregorian,
+  sameJalali,
+  type JalaliDate,
+} from '../calendar';
 import { isWebView2, postToHost } from '../bridge';
 
 interface PopupViewProps {
@@ -61,16 +78,35 @@ export const PopupView: React.FC<PopupViewProps> = ({
   toastText,
   onQuickThemePatch,
 }) => {
-  const { calendar, config, events, prayer, onlineStatus, windowsTheme } = state;
+  const { calendar, config, events, eventCatalog, prayer, onlineStatus, windowsTheme } = state;
+
+  const todayShamsi: JalaliDate = useMemo(
+    () => ({
+      year: calendar.shamsi.year,
+      month: calendar.shamsi.month,
+      day: calendar.shamsi.day,
+    }),
+    [calendar.shamsi.year, calendar.shamsi.month, calendar.shamsi.day],
+  );
+
+  const [viewYear, setViewYear] = useState(todayShamsi.year);
+  const [viewMonth, setViewMonth] = useState(todayShamsi.month);
+  const [selected, setSelected] = useState<JalaliDate>(todayShamsi);
+  const [eventsOpen, setEventsOpen] = useState(false); // collapsed by default
   const [copied, setCopied] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
+  // Reset view, selection, palette & collapsible events every time popup reopens
   useEffect(() => {
+    setViewYear(todayShamsi.year);
+    setViewMonth(todayShamsi.month);
+    setSelected(todayShamsi);
+    setEventsOpen(false);
     setPaletteOpen(false);
     setExpandedIdx(null);
-  }, [showToken]);
+  }, [showToken, todayShamsi.year, todayShamsi.month, todayShamsi.day]);
 
   useEffect(() => {
     postToHost({ type: 'popupInteraction', active: paletteOpen });
@@ -82,55 +118,144 @@ export const PopupView: React.FC<PopupViewProps> = ({
     };
   }, []);
 
+  const isSelectedToday = sameJalali(selected, todayShamsi);
+  const isViewingCurrentMonth =
+    viewYear === todayShamsi.year && viewMonth === todayShamsi.month;
+
+  // Build month grid cells
+  const monthCells = useMemo(
+    () =>
+      buildJalaliMonthCells(viewYear, viewMonth, config.HijriOffset, eventCatalog),
+    [viewYear, viewMonth, config.HijriOffset, eventCatalog],
+  );
+
+  // Selected day full dates (Solar, Lunar, Gregorian)
+  const selectedInfo = useMemo(() => {
+    if (isSelectedToday) {
+      return {
+        shamsi: todayShamsi,
+        shamsiMonthName: calendar.shamsi.monthName,
+        shamsiWeekday: calendar.shamsi.weekdayName,
+        hijri: {
+          year: calendar.hijri.year,
+          month: calendar.hijri.month,
+          day: calendar.hijri.day,
+        },
+        hijriMonthName: calendar.hijri.monthName,
+        greg: {
+          year: calendar.gregorian.year,
+          month: calendar.gregorian.month,
+          day: calendar.gregorian.day,
+        },
+        gregMonthName: calendar.gregorian.monthName,
+        gregWeekday: calendar.gregorian.weekdayName,
+        isFriday: calendar.isFriday,
+      };
+    }
+
+    const greg = jalaliToGregorian(selected.year, selected.month, selected.day);
+    const hijri = gregorianToHijri(
+      greg.year,
+      greg.month,
+      greg.day,
+      config.HijriOffset,
+    );
+    const wd = getAhkWeekday(greg.year, greg.month, greg.day);
+
+    return {
+      shamsi: selected,
+      shamsiMonthName: FA_MONTHS[selected.month - 1],
+      shamsiWeekday: FA_WEEKDAYS[wd - 1],
+      hijri,
+      hijriMonthName: H_MONTHS[hijri.month - 1],
+      greg,
+      gregMonthName: G_MONTHS[greg.month - 1],
+      gregWeekday: G_WEEKDAYS[wd - 1],
+      isFriday: wd === 6,
+    };
+  }, [isSelectedToday, selected, todayShamsi, calendar, config.HijriOffset]);
+
+  // Events for the selected day (online+custom for today; builtin+custom for other days)
+  const selectedEvents: EventItem[] = useMemo(() => {
+    if (isSelectedToday) return events;
+    return getEventsForDateFromCatalog(
+      selectedInfo.shamsi,
+      selectedInfo.hijri,
+      selectedInfo.greg,
+      eventCatalog,
+    );
+  }, [isSelectedToday, events, selectedInfo, eventCatalog]);
+
+  const hasHoliday =
+    selectedInfo.isFriday || selectedEvents.some((ev) => ev.isHoliday);
+
   const prayerRows = useMemo(() => getPrayerRows(prayer), [prayer]);
   const nextPrayer = useMemo(
     () => getNextPrayer(prayer, nowMinutes),
     [prayer, nowMinutes],
   );
 
-  const hasHoliday =
-    calendar.isFriday || events.some((ev) => ev.isHoliday);
-
-  const hasSecondary = config.ShowHijri === 1 || config.ShowGregorian === 1;
-  const hasEvents = config.ShowEvents === 1;
-  const hasPrayer = config.ShowPrayer === 1;
-  const hasAnySection = hasSecondary || hasEvents || hasPrayer;
-
-  const fullShamsiLine = `${calendar.shamsi.weekdayName}، ${toPersianDigits(
-    calendar.shamsi.day,
-  )} ${calendar.shamsi.monthName} ${toPersianDigits(calendar.shamsi.year)}`;
-
   const shamsiNumeric = formatNumericDate(
-    calendar.shamsi.year,
-    calendar.shamsi.month,
-    calendar.shamsi.day,
+    selectedInfo.shamsi.year,
+    selectedInfo.shamsi.month,
+    selectedInfo.shamsi.day,
     true,
   );
   const hijriNumeric = formatNumericDate(
-    calendar.hijri.year,
-    calendar.hijri.month,
-    calendar.hijri.day,
+    selectedInfo.hijri.year,
+    selectedInfo.hijri.month,
+    selectedInfo.hijri.day,
     true,
   );
   const gregNumeric = formatNumericDate(
-    calendar.gregorian.year,
-    calendar.gregorian.month,
-    calendar.gregorian.day,
+    selectedInfo.greg.year,
+    selectedInfo.greg.month,
+    selectedInfo.greg.day,
     false,
   );
 
+  const handlePrevMonth = () => {
+    if (viewMonth === 1) {
+      setViewYear((y) => y - 1);
+      setViewMonth(12);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 12) {
+      setViewYear((y) => y + 1);
+      setViewMonth(1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handleGoToday = () => {
+    setViewYear(todayShamsi.year);
+    setViewMonth(todayShamsi.month);
+    setSelected(todayShamsi);
+    setExpandedIdx(null);
+  };
+
   const handleCopy = () => {
-    const parts = [`${fullShamsiLine} (${shamsiNumeric})`];
+    const shamsiLine = `${selectedInfo.shamsiWeekday}، ${toPersianDigits(
+      selectedInfo.shamsi.day,
+    )} ${selectedInfo.shamsiMonthName} ${toPersianDigits(
+      selectedInfo.shamsi.year,
+    )} (${shamsiNumeric})`;
+    const parts = [shamsiLine];
     if (config.ShowHijri === 1) {
       parts.push(
-        `${toPersianDigits(calendar.hijri.day)} ${calendar.hijri.monthName} ${toPersianDigits(
-          calendar.hijri.year,
+        `${toPersianDigits(selectedInfo.hijri.day)} ${selectedInfo.hijriMonthName} ${toPersianDigits(
+          selectedInfo.hijri.year,
         )} (${hijriNumeric})`,
       );
     }
     if (config.ShowGregorian === 1) {
       parts.push(
-        `${calendar.gregorian.weekdayName}, ${calendar.gregorian.day} ${calendar.gregorian.monthName} ${calendar.gregorian.year} (${gregNumeric})`,
+        `${selectedInfo.gregWeekday}, ${selectedInfo.greg.day} ${selectedInfo.gregMonthName} ${selectedInfo.greg.year} (${gregNumeric})`,
       );
     }
     postToHost({ type: 'copyText', text: parts.join(' | ') });
@@ -145,6 +270,9 @@ export const PopupView: React.FC<PopupViewProps> = ({
   };
 
   const isHeaderFilled = theme.preset.surface[theme.scheme].headerUseAccent;
+  const hasSecondary = config.ShowHijri === 1 || config.ShowGregorian === 1;
+  const hasEvents = config.ShowEvents === 1;
+  const hasPrayer = config.ShowPrayer === 1;
 
   return (
     <div
@@ -157,88 +285,77 @@ export const PopupView: React.FC<PopupViewProps> = ({
       style={{ color: 'var(--text)' }}
     >
       <div
-        className={`shamsi-surface shamsi-ambient overflow-hidden ${
-          isWebView2 ? 'rounded-none' : 'rounded-[18px] backdrop-blur-xl'
+        className={`shamsi-surface shamsi-ambient overflow-hidden rounded-[16px] ${
+          isWebView2 ? '' : 'backdrop-blur-xl'
         }`}
-        style={isWebView2 ? { boxShadow: 'none', border: 'none' } : undefined}
+        style={isWebView2 ? { boxShadow: 'none' } : undefined}
       >
-        {/* Hero Header */}
+        {/* Top Header: Month navigation + actions */}
         <header
-          className="relative z-10 px-4 pt-3.5 pb-3"
+          className="relative z-10 px-3.5 pt-3 pb-2.5"
           style={{
             background: 'var(--bg-header)',
             borderBottom: '1px solid var(--border-subtle)',
             color: 'var(--header-text)',
           }}
         >
-          <div className="flex items-start justify-between gap-2">
-            {/* Date Hero */}
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className="flex flex-col items-center justify-center w-[54px] h-[54px] rounded-[14px] shrink-0 font-bold tabular-nums"
-                style={{
-                  background: isHeaderFilled
-                    ? 'rgba(255,255,255,0.18)'
-                    : 'var(--accent-soft)',
-                  border: isHeaderFilled
-                    ? '1px solid rgba(255,255,255,0.26)'
-                    : '1px solid var(--accent-ring)',
-                  color: isHeaderFilled ? 'var(--accent-fg)' : 'var(--accent-text)',
-                }}
+          <div className="flex items-center justify-between gap-2">
+            {/* Month/Year Navigation */}
+            <div className="flex items-center gap-1 min-w-0">
+              <HeaderIconBtn
+                title="ماه قبل"
+                onClick={handlePrevMonth}
+                filled={isHeaderFilled}
+                compact
               >
-                <span className="text-[26px] leading-none tracking-tight">
-                  {toPersianDigits(calendar.shamsi.day)}
-                </span>
+                <ChevronRight className="w-[15px] h-[15px]" />
+              </HeaderIconBtn>
+
+              <div className="px-1.5 text-[14px] font-bold whitespace-nowrap">
+                {FA_MONTHS[viewMonth - 1]} {toPersianDigits(viewYear)}
               </div>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[15px] font-bold leading-snug">
-                    {calendar.shamsi.monthName}{' '}
-                    {toPersianDigits(calendar.shamsi.year)}
-                  </span>
-                  {hasHoliday && (
-                    <span
-                      className="text-[10px] font-semibold px-1.5 py-[1px] rounded-full leading-tight"
-                      style={{
-                        background: isHeaderFilled
-                          ? 'rgba(255,255,255,0.22)'
-                          : 'var(--holiday-soft)',
-                        color: isHeaderFilled ? '#FFFFFF' : 'var(--holiday)',
-                        border: isHeaderFilled
-                          ? '1px solid rgba(255,255,255,0.28)'
-                          : '1px solid var(--holiday-border)',
-                      }}
-                    >
-                      تعطیل
-                    </span>
-                  )}
-                </div>
-                <p
-                  className="text-[12px] font-medium mt-0.5 flex items-center gap-1.5 whitespace-nowrap"
-                  style={{ color: 'var(--header-muted)' }}
+              <HeaderIconBtn
+                title="ماه بعد"
+                onClick={handleNextMonth}
+                filled={isHeaderFilled}
+                compact
+              >
+                <ChevronLeft className="w-[15px] h-[15px]" />
+              </HeaderIconBtn>
+
+              {(!isViewingCurrentMonth || !isSelectedToday) && (
+                <button
+                  type="button"
+                  onClick={handleGoToday}
+                  className="mr-1 px-2 py-[3px] rounded-full text-[10px] font-semibold transition-opacity hover:opacity-90 cursor-pointer"
+                  style={{
+                    background: isHeaderFilled
+                      ? 'rgba(255,255,255,0.22)'
+                      : 'var(--accent-soft)',
+                    color: isHeaderFilled ? '#FFFFFF' : 'var(--accent-text)',
+                    border: isHeaderFilled
+                      ? '1px solid rgba(255,255,255,0.32)'
+                      : '1px solid var(--accent-ring)',
+                  }}
                 >
-                  <span>{calendar.shamsi.weekdayName}</span>
-                  <span className="opacity-50">•</span>
-                  <span className="ltr-num font-semibold tracking-tight">
-                    {shamsiNumeric}
-                  </span>
-                </p>
-              </div>
+                  امروز
+                </button>
+              )}
             </div>
 
             {/* Action buttons */}
-            <div className="flex items-center gap-1 shrink-0 pt-0.5">
+            <div className="flex items-center gap-1 shrink-0">
               <HeaderIconBtn
-                title="کپی تاریخ امروز"
+                title="کپی تاریخ انتخاب‌شده"
                 onClick={handleCopy}
                 filled={isHeaderFilled}
                 active={copied}
               >
                 {copied ? (
-                  <Check className="w-[14px] h-[14px]" />
+                  <Check className="w-[13.5px] h-[13.5px]" />
                 ) : (
-                  <Copy className="w-[14px] h-[14px]" />
+                  <Copy className="w-[13.5px] h-[13.5px]" />
                 )}
               </HeaderIconBtn>
 
@@ -248,7 +365,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                 filled={isHeaderFilled}
                 active={paletteOpen}
               >
-                <Palette className="w-[14px] h-[14px]" />
+                <Palette className="w-[13.5px] h-[13.5px]" />
               </HeaderIconBtn>
 
               <HeaderIconBtn
@@ -256,7 +373,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                 onClick={() => postToHost({ type: 'openSettings', tab: 'theme' })}
                 filled={isHeaderFilled}
               >
-                <Settings className="w-[14px] h-[14px]" />
+                <Settings className="w-[13.5px] h-[13.5px]" />
               </HeaderIconBtn>
             </div>
           </div>
@@ -264,7 +381,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
           {/* Quick Inline Theme Strip */}
           {paletteOpen && (
             <div
-              className="mt-3 p-2.5 rounded-[12px] animate-fade-slide"
+              className="mt-2.5 p-2.5 rounded-[12px] animate-fade-slide"
               style={{
                 background: isHeaderFilled
                   ? 'rgba(0, 0, 0, 0.24)'
@@ -290,25 +407,25 @@ export const PopupView: React.FC<PopupViewProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-7 gap-1.5 mb-2.5">
+              <div className="grid grid-cols-7 gap-1.5 mb-2">
                 {THEME_PRESETS.map((preset) => {
-                  const selected = preset.id === config.PopupTheme;
+                  const selectedPreset = preset.id === config.PopupTheme;
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       title={preset.name}
                       onClick={() => handleSelectTheme(preset.id)}
-                      className="group relative h-7 rounded-[8px] transition-transform duration-150 hover:scale-105 cursor-pointer flex items-center justify-center"
+                      className="h-6 rounded-[7px] transition-transform duration-150 hover:scale-105 cursor-pointer flex items-center justify-center"
                       style={{
                         background: `linear-gradient(135deg, ${preset.swatchGradient[0]}, ${preset.swatchGradient[1]})`,
-                        boxShadow: selected
+                        boxShadow: selectedPreset
                           ? '0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent-text)'
                           : 'inset 0 0 0 1px rgba(255,255,255,0.22)',
                       }}
                     >
-                      {selected && (
-                        <Check className="w-3.5 h-3.5 text-white drop-shadow" />
+                      {selectedPreset && (
+                        <Check className="w-3 h-3 text-white drop-shadow" />
                       )}
                     </button>
                   );
@@ -417,10 +534,101 @@ export const PopupView: React.FC<PopupViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Monthly Calendar Weekday Row */}
+          <div className="grid grid-cols-7 gap-1 mt-2.5 mb-1">
+            {FA_WEEK_SHORT.map((label, idx) => (
+              <div
+                key={label}
+                className="text-center text-[10.5px] font-semibold py-0.5"
+                style={{
+                  color:
+                    idx === 6
+                      ? isHeaderFilled
+                        ? '#FFE4E6'
+                        : 'var(--holiday)'
+                      : 'var(--header-muted)',
+                }}
+              >
+                {label}
+              </div>
+            ))}
+          </div>
+
+          {/* Monthly Calendar Days Grid */}
+          <div className="grid grid-cols-7 gap-1">
+            {monthCells.map((cell) => {
+              if (cell.isEmpty || !cell.shamsi) {
+                return <div key={cell.key} className="h-[31px]" />;
+              }
+
+              const isToday = sameJalali(cell.shamsi, todayShamsi);
+              const isSel = sameJalali(cell.shamsi, selected);
+              const isHol = Boolean(cell.isHoliday);
+
+              let bg = 'transparent';
+              let fg = isHeaderFilled ? 'var(--header-text)' : 'var(--text)';
+              let border = '1px solid transparent';
+
+              if (isSel) {
+                bg = isHeaderFilled ? '#FFFFFF' : 'var(--accent)';
+                fg = isHeaderFilled ? 'var(--accent)' : 'var(--accent-fg)';
+              } else if (isToday) {
+                bg = isHeaderFilled
+                  ? 'rgba(255,255,255,0.18)'
+                  : 'var(--accent-soft)';
+                fg = isHeaderFilled ? '#FFFFFF' : 'var(--accent-text)';
+                border = isHeaderFilled
+                  ? '1px solid rgba(255,255,255,0.45)'
+                  : '1px solid var(--accent-ring)';
+              } else if (isHol) {
+                fg = isHeaderFilled ? '#FECDD3' : 'var(--holiday)';
+              }
+
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  onClick={() => {
+                    setSelected(cell.shamsi!);
+                    setExpandedIdx(null);
+                  }}
+                  className="relative h-[31px] rounded-[9px] flex flex-col items-center justify-center text-[12px] font-semibold transition-all duration-120 cursor-pointer hover:brightness-110 active:scale-95 tabular-nums"
+                  style={{
+                    background: bg,
+                    color: fg,
+                    border,
+                  }}
+                >
+                  <span className="leading-none">
+                    {toPersianDigits(cell.shamsi.day)}
+                  </span>
+                  {cell.hasEvent && (
+                    <span
+                      className="w-1 h-1 rounded-full mt-[2px]"
+                      style={{
+                        background: isSel
+                          ? isHeaderFilled
+                            ? 'var(--accent)'
+                            : 'var(--accent-fg)'
+                          : isHol
+                            ? isHeaderFilled
+                              ? '#FECDD3'
+                              : 'var(--holiday)'
+                            : isHeaderFilled
+                              ? 'rgba(255,255,255,0.8)'
+                              : 'var(--accent-text)',
+                      }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </header>
 
         {/* Body */}
-        <div className="relative z-10 px-3.5 py-3 space-y-3">
+        <div className="relative z-10 px-3.5 py-3 space-y-2.5">
           {/* Toast feedback */}
           {toastText && (
             <div
@@ -435,191 +643,281 @@ export const PopupView: React.FC<PopupViewProps> = ({
             </div>
           )}
 
-          {/* Secondary Calendar Pills */}
-          {hasSecondary && (
-            <div
-              className={`grid gap-2 ${
-                config.ShowHijri === 1 && config.ShowGregorian === 1
-                  ? 'grid-cols-2'
-                  : 'grid-cols-1'
-              }`}
-            >
-              {config.ShowHijri === 1 && (
-                <div
-                  className="px-2.5 py-2 rounded-[11px]"
+          {/* Selected Day Summary */}
+          <section
+            className="px-3 py-2.5 rounded-[12px]"
+            style={{
+              background: 'var(--tile-bg)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-[9px] flex items-center justify-center text-[15px] font-bold shrink-0 tabular-nums"
                   style={{
-                    background: 'var(--tile-bg)',
-                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--accent-soft)',
+                    border: '1px solid var(--accent-ring)',
+                    color: 'var(--accent-text)',
                   }}
                 >
-                  <div
-                    className="text-[10px] font-medium mb-0.5 flex items-center justify-between gap-1"
-                    style={{ color: 'var(--text-subtle)' }}
-                  >
-                    <span className="flex items-center gap-1">
-                      <Moon className="w-2.5 h-2.5" />
-                      <span>قمری</span>
+                  {toPersianDigits(selectedInfo.shamsi.day)}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[12.5px] font-bold leading-snug">
+                      {selectedInfo.shamsiWeekday}،{' '}
+                      {toPersianDigits(selectedInfo.shamsi.day)}{' '}
+                      {selectedInfo.shamsiMonthName}{' '}
+                      {toPersianDigits(selectedInfo.shamsi.year)}
                     </span>
-                    <span className="ltr-num text-[10px] opacity-85">
-                      {hijriNumeric}
-                    </span>
-                  </div>
-                  <div className="text-[12px] font-semibold truncate">
-                    {toPersianDigits(calendar.hijri.day)}{' '}
-                    {calendar.hijri.monthName}{' '}
-                    {toPersianDigits(calendar.hijri.year)}
-                  </div>
-                </div>
-              )}
-
-              {config.ShowGregorian === 1 && (
-                <div
-                  className="px-2.5 py-2 rounded-[11px]"
-                  style={{
-                    background: 'var(--tile-bg)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div
-                    className="text-[10px] font-medium mb-0.5 flex items-center justify-between gap-1"
-                    style={{ color: 'var(--text-subtle)' }}
-                  >
-                    <span className="flex items-center gap-1">
-                      <CalendarDays className="w-2.5 h-2.5" />
-                      <span>میلادی</span>
-                    </span>
-                    <span className="ltr-num text-[10px] opacity-85">
-                      {gregNumeric}
-                    </span>
-                  </div>
-                  <div
-                    className="text-[11.5px] font-semibold truncate ltr-num text-right"
-                    style={{ direction: 'ltr', textAlign: 'right' }}
-                  >
-                    {calendar.gregorian.day}{' '}
-                    {calendar.gregorian.monthName.slice(0, 3)}{' '}
-                    {calendar.gregorian.year}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Events Section */}
-          {hasEvents && (
-            <section>
-              <div className="flex items-center justify-between mb-1.5 px-0.5">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles
-                    className="w-3.5 h-3.5"
-                    style={{ color: 'var(--accent-text)' }}
-                  />
-                  <h2
-                    className="text-[11.5px] font-bold"
-                    style={{ color: 'var(--text)' }}
-                  >
-                    رویدادهای روز
-                  </h2>
-                  {events.length > 0 && (
-                    <span
-                      className="text-[10px] font-semibold px-1.5 rounded-full"
-                      style={{
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent-text)',
-                      }}
-                    >
-                      {toPersianDigits(events.length)}
-                    </span>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  title="بروزرسانی رویدادهای امروز"
-                  onClick={() => postToHost({ type: 'refreshEvents' })}
-                  className="p-1 rounded-[7px] opacity-65 hover:opacity-100 transition-opacity cursor-pointer"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  <RefreshCw
-                    className={`w-3 h-3 ${onlineStatus.fetching ? 'animate-spin' : ''}`}
-                  />
-                </button>
-              </div>
-
-              {events.length === 0 ? (
-                <div
-                  className="text-[11.5px] py-2.5 px-3 rounded-[11px] text-center"
-                  style={{
-                    background: 'var(--tile-bg)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  مناسبت ثبت‌شده‌ای برای امروز وجود ندارد.
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-[150px] overflow-y-auto shamsi-scroll pl-0.5">
-                  {events.map((ev, idx) => {
-                    const isLong = ev.text.length > 68;
-                    const expanded = expandedIdx === idx;
-                    return (
-                      <div
-                        key={idx}
-                        onClick={() =>
-                          isLong && setExpandedIdx(expanded ? null : idx)
-                        }
-                        className={`flex items-start gap-2 px-2.5 py-2 rounded-[10px] text-[11.5px] leading-relaxed transition-colors ${
-                          isLong ? 'cursor-pointer' : ''
-                        }`}
+                    {hasHoliday && (
+                      <span
+                        className="text-[9.5px] font-semibold px-1.5 py-[1px] rounded-full leading-tight"
                         style={{
-                          background: ev.isHoliday
-                            ? 'var(--holiday-soft)'
-                            : 'var(--tile-bg)',
-                          border: ev.isHoliday
-                            ? '1px solid var(--holiday-border)'
-                            : '1px solid var(--border-subtle)',
+                          background: 'var(--holiday-soft)',
+                          color: 'var(--holiday)',
+                          border: '1px solid var(--holiday-border)',
                         }}
                       >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full mt-[7px] shrink-0"
-                          style={{
-                            background: ev.isHoliday
-                              ? 'var(--holiday)'
-                              : 'var(--accent-text)',
-                          }}
-                        />
-                        <span
-                          className={`flex-1 min-w-0 ${
-                            isLong && !expanded ? 'line-clamp-2' : ''
+                        تعطیل
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className="text-[10.5px] flex items-center gap-1.5 mt-0.5"
+                    style={{ color: 'var(--text-subtle)' }}
+                  >
+                    <span className="ltr-num font-semibold">{shamsiNumeric}</span>
+                    {!isSelectedToday && (
+                      <>
+                        <span className="opacity-50">•</span>
+                        <span>روز انتخاب‌شده</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Lunar (Hijri) & Gregorian for selected day */}
+            {hasSecondary && (
+              <div
+                className={`grid gap-2 mt-2 pt-2 ${
+                  config.ShowHijri === 1 && config.ShowGregorian === 1
+                    ? 'grid-cols-2'
+                    : 'grid-cols-1'
+                }`}
+                style={{ borderTop: '1px solid var(--border-subtle)' }}
+              >
+                {config.ShowHijri === 1 && (
+                  <div className="min-w-0">
+                    <div
+                      className="text-[9.5px] font-medium flex items-center justify-between gap-1 mb-0.5"
+                      style={{ color: 'var(--text-subtle)' }}
+                    >
+                      <span className="flex items-center gap-1">
+                        <Moon className="w-2.5 h-2.5" />
+                        <span>قمری</span>
+                      </span>
+                      <span className="ltr-num text-[10px] opacity-85">
+                        {hijriNumeric}
+                      </span>
+                    </div>
+                    <div className="text-[11.5px] font-semibold truncate">
+                      {toPersianDigits(selectedInfo.hijri.day)}{' '}
+                      {selectedInfo.hijriMonthName}{' '}
+                      {toPersianDigits(selectedInfo.hijri.year)}
+                    </div>
+                  </div>
+                )}
+
+                {config.ShowGregorian === 1 && (
+                  <div
+                    className="min-w-0"
+                    style={
+                      config.ShowHijri === 1
+                        ? {
+                            borderRight: '1px solid var(--border-subtle)',
+                            paddingRight: '8px',
+                          }
+                        : undefined
+                    }
+                  >
+                    <div
+                      className="text-[9.5px] font-medium flex items-center justify-between gap-1 mb-0.5"
+                      style={{ color: 'var(--text-subtle)' }}
+                    >
+                      <span className="flex items-center gap-1">
+                        <CalendarDays className="w-2.5 h-2.5" />
+                        <span>میلادی</span>
+                      </span>
+                      <span className="ltr-num text-[10px] opacity-85">
+                        {gregNumeric}
+                      </span>
+                    </div>
+                    <div
+                      className="text-[11.5px] font-semibold truncate ltr-num text-right"
+                      style={{ direction: 'ltr', textAlign: 'right' }}
+                    >
+                      {selectedInfo.greg.day}{' '}
+                      {selectedInfo.gregMonthName.slice(0, 3)}{' '}
+                      {selectedInfo.greg.year}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Collapsible Daily Events (collapsed by default) */}
+          {hasEvents && (
+            <section
+              className="rounded-[12px] overflow-hidden"
+              style={{
+                background: 'var(--tile-bg)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setEventsOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setEventsOpen((v) => !v);
+                  }
+                }}
+                className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer transition-colors hover:brightness-105"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Sparkles
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--accent-text)' }}
+                  />
+                  <h2 className="text-[11.5px] font-bold truncate">
+                    رویدادهای روز
+                  </h2>
+                  <span
+                    className="text-[10px] font-semibold px-1.5 rounded-full shrink-0"
+                    style={{
+                      background:
+                        selectedEvents.length > 0
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-elevated)',
+                      color:
+                        selectedEvents.length > 0
+                          ? 'var(--accent-text)'
+                          : 'var(--text-subtle)',
+                    }}
+                  >
+                    {toPersianDigits(selectedEvents.length)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {isSelectedToday && (
+                    <button
+                      type="button"
+                      title="بروزرسانی رویدادهای امروز"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        postToHost({ type: 'refreshEvents' });
+                      }}
+                      className="p-1 rounded-[6px] opacity-65 hover:opacity-100 transition-opacity cursor-pointer"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${onlineStatus.fetching ? 'animate-spin' : ''}`}
+                      />
+                    </button>
+                  )}
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {eventsOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {eventsOpen && (
+                <div
+                  className="px-2.5 pb-2.5 pt-1.5 space-y-1.5 max-h-[145px] overflow-y-auto shamsi-scroll animate-fade-slide"
+                  style={{ borderTop: '1px solid var(--border-subtle)' }}
+                >
+                  {selectedEvents.length === 0 ? (
+                    <div
+                      className="text-[11px] py-1.5 text-center"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      مناسبت ثبت‌شده‌ای برای این روز وجود ندارد.
+                    </div>
+                  ) : (
+                    selectedEvents.map((ev, idx) => {
+                      const isLong = ev.text.length > 68;
+                      const expanded = expandedIdx === idx;
+                      return (
+                        <div
+                          key={idx}
+                          onClick={() =>
+                            isLong && setExpandedIdx(expanded ? null : idx)
+                          }
+                          className={`flex items-start gap-2 px-2.5 py-1.5 rounded-[9px] text-[11px] leading-relaxed ${
+                            isLong ? 'cursor-pointer' : ''
                           }`}
                           style={{
-                            color: ev.isHoliday ? 'var(--holiday)' : 'var(--text)',
-                            fontWeight: ev.isHoliday ? 600 : 450,
+                            background: ev.isHoliday
+                              ? 'var(--holiday-soft)'
+                              : 'var(--bg-elevated)',
+                            border: ev.isHoliday
+                              ? '1px solid var(--holiday-border)'
+                              : '1px solid var(--border-subtle)',
                           }}
                         >
-                          {ev.text}
-                        </span>
-                        {isLong && (
                           <span
-                            className="shrink-0 mt-1 opacity-60"
-                            style={{ color: 'var(--text-muted)' }}
+                            className="w-1.5 h-1.5 rounded-full mt-[6px] shrink-0"
+                            style={{
+                              background: ev.isHoliday
+                                ? 'var(--holiday)'
+                                : 'var(--accent-text)',
+                            }}
+                          />
+                          <span
+                            className={`flex-1 min-w-0 ${
+                              isLong && !expanded ? 'line-clamp-2' : ''
+                            }`}
+                            style={{
+                              color: ev.isHoliday ? 'var(--holiday)' : 'var(--text)',
+                              fontWeight: ev.isHoliday ? 600 : 450,
+                            }}
                           >
-                            {expanded ? (
-                              <ChevronUp className="w-3 h-3" />
-                            ) : (
-                              <ChevronDown className="w-3 h-3" />
-                            )}
+                            {ev.text}
                           </span>
-                        )}
-                      </div>
-                    );
-                  })}
+                          {isLong && (
+                            <span
+                              className="shrink-0 mt-0.5 opacity-60"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {expanded ? (
+                                <ChevronUp className="w-3 h-3" />
+                              ) : (
+                                <ChevronDown className="w-3 h-3" />
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               )}
             </section>
           )}
 
-          {/* Prayer Times Section */}
+          {/* Prayer Times Section (kept as-is for now) */}
           {hasPrayer && (
             <section>
               <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
@@ -682,7 +980,9 @@ export const PopupView: React.FC<PopupViewProps> = ({
                         }}
                       >
                         <Icon className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate">{row.label.replace(' شرعی', '')}</span>
+                        <span className="truncate">
+                          {row.label.replace(' شرعی', '')}
+                        </span>
                       </div>
                       <div
                         className="text-[12.5px] font-bold ltr-num"
@@ -698,57 +998,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
               </div>
             </section>
           )}
-
-          {!hasAnySection && (
-            <div
-              className="py-5 px-3 text-center rounded-[12px] text-[12px]"
-              style={{
-                background: 'var(--tile-bg)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-muted)',
-              }}
-            >
-              برای انتخاب موارد نمایشی، روی آیکون تنظیمات در بالا کلیک کنید.
-            </div>
-          )}
         </div>
-
-        {/* Footer */}
-        <footer
-          className="relative z-10 px-3.5 py-2 flex items-center justify-between text-[10.5px]"
-          style={{
-            borderTop: '1px solid var(--border-subtle)',
-            color: 'var(--text-subtle)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => postToHost({ type: 'openSettings', tab: 'theme' })}
-            className="flex items-center gap-1.5 hover:opacity-100 opacity-85 transition-opacity cursor-pointer"
-          >
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ background: 'var(--accent)' }}
-            />
-            <span>
-              {theme.usingWinScheme && theme.usingWinAccent
-                ? `هماهنگ با ویندوز • ${theme.preset.name}`
-                : theme.usingWinAccent
-                  ? `رنگ ویندوز • ${theme.preset.name}`
-                  : theme.usingWinScheme
-                    ? `حالت ویندوز • ${theme.preset.name}`
-                    : theme.preset.name}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => postToHost({ type: 'openSettings', tab: 'display' })}
-            className="hover:opacity-100 opacity-75 transition-opacity cursor-pointer"
-          >
-            شخصی‌سازی
-          </button>
-        </footer>
       </div>
     </div>
   );
@@ -759,6 +1009,7 @@ interface HeaderIconBtnProps {
   onClick: () => void;
   filled?: boolean;
   active?: boolean;
+  compact?: boolean;
   children: React.ReactNode;
 }
 
@@ -767,13 +1018,16 @@ const HeaderIconBtn: React.FC<HeaderIconBtnProps> = ({
   onClick,
   filled = false,
   active = false,
+  compact = false,
   children,
 }) => (
   <button
     type="button"
     title={title}
     onClick={onClick}
-    className="w-7 h-7 rounded-[9px] flex items-center justify-center transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95"
+    className={`${
+      compact ? 'w-6 h-6 rounded-[7px]' : 'w-7 h-7 rounded-[9px]'
+    } flex items-center justify-center transition-all duration-150 cursor-pointer hover:scale-105 active:scale-95`}
     style={{
       background: active
         ? filled

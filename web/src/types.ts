@@ -98,6 +98,11 @@ export interface EventItem {
   isCustom?: boolean;
 }
 
+export interface EventCatalog {
+  builtin: Record<string, EventItem[]>;
+  custom: Record<string, EventItem[]>;
+}
+
 export interface AppState {
   view: 'popup' | 'settings';
   initialTab?: SettingsTab;
@@ -106,6 +111,7 @@ export interface AppState {
   calendar: CalendarData;
   prayer: PrayerData;
   events: EventItem[];
+  eventCatalog?: EventCatalog;
   onlineStatus: OnlineStatus;
   startupEnabled: boolean;
   customEventsCount: number;

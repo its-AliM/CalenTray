@@ -139,6 +139,16 @@ export function createMockState(view: 'popup' | 'settings'): AppState {
         isHoliday: false,
       },
     ],
+    eventCatalog: {
+      builtin: {
+        'S:09/25': [{ text: 'روز پژوهش', isHoliday: false }],
+        'S:09/26': [{ text: 'روز حمل و نقل و رانندگان', isHoliday: false }],
+        'S:09/27': [{ text: 'روز وحدت حوزه و دانشگاه', isHoliday: false }],
+        'S:09/30': [{ text: 'شب یلدا (جشن چله)', isHoliday: false }],
+        'Q:07/13': [{ text: 'ولادت حضرت علی (ع) و روز پدر (تعطیل)', isHoliday: true }],
+      },
+      custom: {},
+    },
     onlineStatus: {
       ok: true,
       source: 'online',

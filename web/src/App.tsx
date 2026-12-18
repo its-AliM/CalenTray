@@ -91,6 +91,7 @@ export default function App() {
     let lastW = 0;
     let lastH = 0;
     let lastDpr = 0;
+    let timerId = 0;
     const reportSize = () => {
       const el = rootRef.current;
       if (!el) return;
@@ -111,17 +112,27 @@ export default function App() {
         postToHost({ type: 'resize', view: 'popup', width: w, height: h, dpr });
       }
     };
-    const ro = new ResizeObserver(reportSize);
+    const scheduleReport = () => {
+      if (timerId) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        timerId = 0;
+        reportSize();
+      }, 0);
+    };
+    const ro = new ResizeObserver(scheduleReport);
     ro.observe(rootRef.current);
     if (rootRef.current.firstElementChild) {
       ro.observe(rootRef.current.firstElementChild);
     }
+    const mo = new MutationObserver(scheduleReport);
+    mo.observe(rootRef.current, { childList: true, subtree: true });
     reportSize();
-    const raf = window.requestAnimationFrame(reportSize);
-    document.fonts?.ready.then(reportSize).catch(() => {});
+    scheduleReport();
+    document.fonts?.ready.then(scheduleReport).catch(() => {});
     return () => {
-      window.cancelAnimationFrame(raf);
+      if (timerId) window.clearTimeout(timerId);
       ro.disconnect();
+      mo.disconnect();
     };
   }, [view, hasHostState, showToken]);
 

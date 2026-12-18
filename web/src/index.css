@@ -23,7 +23,7 @@
   }
 }
 
-.shamsi-surface {
+.calentray-surface {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
@@ -32,11 +32,11 @@
   overflow: hidden;
 }
 
-.shamsi-ambient {
+.calentray-ambient {
   position: relative;
 }
 
-.shamsi-ambient::before {
+.calentray-ambient::before {
   content: "";
   position: absolute;
   inset: -40% -20% auto -20%;
@@ -55,21 +55,21 @@
   z-index: 0;
 }
 
-.shamsi-scroll::-webkit-scrollbar {
+.calentray-scroll::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 
-.shamsi-scroll::-webkit-scrollbar-track {
+.calentray-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.shamsi-scroll::-webkit-scrollbar-thumb {
+.calentray-scroll::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 999px;
 }
 
-.shamsi-scroll::-webkit-scrollbar-thumb:hover {
+.calentray-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--text-subtle);
 }
 

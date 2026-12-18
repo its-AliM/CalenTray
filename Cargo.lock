@@ -73,6 +73,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "calentray"
+version = "3.0.0"
+dependencies = [
+ "chrono",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "ureq",
+ "webview2-com",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -558,20 +572,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
-]
-
-[[package]]
-name = "shamsitray"
-version = "3.0.0"
-dependencies = [
- "chrono",
- "rust-embed",
- "serde",
- "serde_json",
- "ureq",
- "webview2-com",
- "windows",
- "windows-core",
 ]
 
 [[package]]

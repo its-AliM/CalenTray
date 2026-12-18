@@ -20,7 +20,7 @@ use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATIO
 
 fn acquire_single_instance() -> Option<windows::Win32::Foundation::HANDLE> {
     let wait_restart = std::env::args().any(|a| a == "--wait-restart");
-    let name = w!("Local\\ShamsiTray_SingleInstance_v3");
+    let name = w!("Local\\CalenTray_SingleInstance_v3");
 
     if wait_restart {
         // Wait briefly for the previous process to release the mutex during restart.

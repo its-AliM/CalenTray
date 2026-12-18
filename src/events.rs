@@ -155,7 +155,7 @@ pub fn load_remote_events(path: &Path) -> (Option<Value>, String, String, usize)
 pub fn fetch_and_save_events(dest_path: &Path) -> Result<(Value, String, usize), String> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
-        .user_agent(concat!("ShamsiTray/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("CalenTray/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent();
 

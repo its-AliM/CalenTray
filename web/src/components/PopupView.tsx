@@ -328,7 +328,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
       style={{ color: 'var(--text)' }}
     >
       <div
-        className={`shamsi-surface shamsi-ambient overflow-hidden rounded-[16px] ${
+        className={`calentray-surface calentray-ambient overflow-hidden rounded-[16px] ${
           isWebView2 ? '' : 'backdrop-blur-xl'
         }`}
         style={isWebView2 ? { boxShadow: 'none' } : undefined}
@@ -888,7 +888,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
 
               {eventsOpen && (
                 <div
-                  className="px-2.5 pb-2.5 pt-1.5 space-y-1.5 max-h-[145px] overflow-y-auto shamsi-scroll animate-fade-slide"
+                  className="px-2.5 pb-2.5 pt-1.5 space-y-1.5 max-h-[145px] overflow-y-auto calentray-scroll animate-fade-slide"
                   style={{ borderTop: '1px solid var(--border-subtle)' }}
                 >
                   {selectedEvents.length === 0 ? (

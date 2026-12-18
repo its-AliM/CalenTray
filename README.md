@@ -1,10 +1,10 @@
-# ShamsiTray
+# CalenTray
 
 A lightweight Windows system tray Persian (Jalali) calendar application written in **Rust** with an embedded **WebView2** UI (**React 19 + Tailwind CSS v4 + Vite**).
 
 ## Features
 
-- **Single portable executable** (`ShamsiTray.exe`, ~2.5 MB) with the frontend bundle, Persian variable font (`Vazirmatn`), events database, and static WebView2 loader embedded directly inside.
+- **Single portable executable** (`CalenTray.exe`, ~2.5 MB) with the frontend bundle, Persian variable font (`Vazirmatn`), events database, and static WebView2 loader embedded directly inside.
 - **Dynamic tray icon** displaying the Persian day number rendered in-memory via GDI+ vector auto-fit (`auto`, `badge`, `white`, `black`).
 - **Interactive monthly Jalali calendar** popup with prev/next month navigation, quick jump to today, holiday/event dots, and written + numeric **Solar (Shamsi)**, **Lunar (Hijri)**, and **Gregorian** dates.
 - **Official events database** powered by [`persian-calendar/events`](https://github.com/persian-calendar/events) (auto-downloaded at build time, updatable from GitHub inside the app) with category toggles (`Iran`, `AncientIran`, `International`, `Afghanistan`) and custom `events.txt` support.
@@ -20,7 +20,7 @@ A lightweight Windows system tray Persian (Jalali) calendar application written 
 
 ## Build
 
-`cargo build --release` automatically invokes `npm run build` in `web/` (via `build.rs`), which downloads the latest `persian-calendar/events` dataset, builds the React/Tailwind bundle, and embeds `web/dist/` into `target/release/ShamsiTray.exe`.
+`cargo build --release` automatically invokes `npm run build` in `web/` (via `build.rs`), which downloads the latest `persian-calendar/events` dataset, builds the React/Tailwind bundle, and embeds `web/dist/` into `target/release/CalenTray.exe`.
 
 ```powershell
 # Install frontend dependencies (first time only)
@@ -35,7 +35,7 @@ cargo build --release
 To skip rebuilding the frontend when only changing Rust code:
 
 ```powershell
-$env:SHAMSITRAY_SKIP_WEB_BUILD = "1"
+$env:CALENTRAY_SKIP_WEB_BUILD = "1"
 cargo build --release
 ```
 
@@ -49,14 +49,14 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 
 # Run release executable
-.\target\release\ShamsiTray.exe
+.\target\release\CalenTray.exe
 ```
 
 ## Configuration
 
-- `settings.ini` (placed beside `ShamsiTray.exe`, created automatically on save) stores display, theme, prayer, Hijri offset, hover delay, and icon preferences.
-- `events.txt` (placed beside `ShamsiTray.exe`) supports custom events:
+- `settings.ini` (placed beside `CalenTray.exe`, created automatically on save) stores display, theme, prayer, Hijri offset, hover delay, and icon preferences.
+- `events.txt` (placed beside `CalenTray.exe`) supports custom events:
   - `S:MM/DD=Description` (Solar/Jalali)
   - `Q:MM/DD=Description` (Lunar/Hijri)
   - `G:MM/DD=Description` (Gregorian)
-- Runtime-updated `events.json` and WebView2 profile data are stored under `%LOCALAPPDATA%\ShamsiTray\`.
+- Runtime-updated `events.json` and WebView2 profile data are stored under `%LOCALAPPDATA%\CalenTray\`.

@@ -1,12 +1,12 @@
 [package]
-name = "shamsitray"
+name = "calentray"
 version = "3.0.0"
 edition = "2021"
 description = "Lightweight Persian Solar Calendar system tray application with WebView2"
-authors = ["ShamsiTray Contributors"]
+authors = ["CalenTray Contributors"]
 
 [[bin]]
-name = "ShamsiTray"
+name = "CalenTray"
 path = "src/main.rs"
 
 [dependencies]

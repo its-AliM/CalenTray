@@ -346,7 +346,7 @@ pub fn local_data_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(app_dir);
-    base.join("ShamsiTray")
+    base.join("CalenTray")
 }
 
 fn clamp_int(val: &str, min_v: i32, max_v: i32, fallback: i32) -> i32 {

@@ -16,7 +16,7 @@ declare global {
         ) => void;
       };
     };
-    __SHAMSI_DISPATCH__?: (msg: HostToWebMessage) => void;
+    __CALENTRAY_DISPATCH__?: (msg: HostToWebMessage) => void;
   }
 }
 
@@ -45,12 +45,12 @@ export function onHostMessage(
     }
   };
 
-  window.__SHAMSI_DISPATCH__ = handler;
+  window.__CALENTRAY_DISPATCH__ = handler;
   window.chrome?.webview?.addEventListener('message', onWebMessage);
 
   return () => {
-    if (window.__SHAMSI_DISPATCH__ === handler) {
-      delete window.__SHAMSI_DISPATCH__;
+    if (window.__CALENTRAY_DISPATCH__ === handler) {
+      delete window.__CALENTRAY_DISPATCH__;
     }
     window.chrome?.webview?.removeEventListener('message', onWebMessage);
   };

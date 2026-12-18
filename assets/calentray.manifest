@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="3.0.0.0" processorArchitecture="*" name="ShamsiTray" type="win32"/>
-  <description>ShamsiTray - Persian Solar Calendar System Tray</description>
+  <assemblyIdentity version="3.0.0.0" processorArchitecture="*" name="CalenTray" type="win32"/>
+  <description>CalenTray - Persian Solar Calendar System Tray</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>

@@ -16,7 +16,7 @@ pub fn shortcut_path() -> Option<PathBuf> {
             .join("Start Menu")
             .join("Programs")
             .join("Startup")
-            .join("ShamsiTray.lnk"),
+            .join("CalenTray.lnk"),
     )
 }
 
@@ -37,7 +37,7 @@ pub fn toggle() -> bool {
 }
 
 fn create_shortcut(lnk_path: &Path) -> windows::core::Result<()> {
-    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ShamsiTray.exe"));
+    let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("CalenTray.exe"));
     let work_dir = exe_path
         .parent()
         .map(PathBuf::from)
@@ -47,7 +47,7 @@ fn create_shortcut(lnk_path: &Path) -> windows::core::Result<()> {
         let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let exe_h = HSTRING::from(exe_path.as_os_str());
         let dir_h = HSTRING::from(work_dir.as_os_str());
-        let desc_h = HSTRING::from("ShamsiTray - Persian Solar Calendar");
+        let desc_h = HSTRING::from("CalenTray - Persian Solar Calendar");
 
         shell_link.SetPath(&exe_h)?;
         shell_link.SetWorkingDirectory(&dir_h)?;

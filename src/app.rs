@@ -168,7 +168,7 @@ pub fn run() {
         let msg_wc = WNDCLASSW {
             lpfnWndProc: Some(msg_wnd_proc),
             hInstance: hinstance.into(),
-            lpszClassName: w!("ShamsiTray_MsgWindow"),
+            lpszClassName: w!("CalenTray_MsgWindow"),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         };
@@ -177,7 +177,7 @@ pub fn run() {
         let popup_wc = WNDCLASSW {
             lpfnWndProc: Some(popup_wnd_proc),
             hInstance: hinstance.into(),
-            lpszClassName: w!("ShamsiTray_PopupWindow"),
+            lpszClassName: w!("CalenTray_PopupWindow"),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         };
@@ -186,7 +186,7 @@ pub fn run() {
         let settings_wc = WNDCLASSW {
             lpfnWndProc: Some(settings_wnd_proc),
             hInstance: hinstance.into(),
-            lpszClassName: w!("ShamsiTray_SettingsWindow"),
+            lpszClassName: w!("CalenTray_SettingsWindow"),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         };
@@ -194,8 +194,8 @@ pub fn run() {
 
         let msg_hwnd = CreateWindowExW(
             Default::default(),
-            w!("ShamsiTray_MsgWindow"),
-            w!("ShamsiTray"),
+            w!("CalenTray_MsgWindow"),
+            w!("CalenTray"),
             WS_POPUP,
             0,
             0,
@@ -584,8 +584,8 @@ fn ensure_popup_webview(state: &Rc<RefCell<AppState>>) {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
             CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("ShamsiTray_PopupWindow"),
-                w!("ShamsiTray Popup"),
+                w!("CalenTray_PopupWindow"),
+                w!("CalenTray Popup"),
                 WS_POPUP,
                 0,
                 0,
@@ -714,7 +714,7 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
                 let hinst = GetModuleHandleW(None).unwrap_or_default();
                 CreateWindowExW(
                     WS_EX_TOOLWINDOW,
-                    w!("ShamsiTray_SettingsWindow"),
+                    w!("CalenTray_SettingsWindow"),
                     w!("تنظیمات تقویم شمسی"),
                     WS_POPUP,
                     0,

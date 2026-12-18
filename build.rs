@@ -12,10 +12,10 @@ fn main() {
     println!("cargo:rerun-if-changed=web/package.json");
     println!("cargo:rerun-if-changed=web/vite.config.ts");
     println!("cargo:rerun-if-changed=web/scripts/fetch-events.mjs");
-    println!("cargo:rerun-if-changed=assets/shamsi.manifest");
+    println!("cargo:rerun-if-changed=assets/calentray.manifest");
 
     // Always rebuild the frontend bundle (prebuild automatically fetches latest events.json).
-    let skip_web = std::env::var("SHAMSITRAY_SKIP_WEB_BUILD").ok().as_deref() == Some("1");
+    let skip_web = std::env::var("CALENTRAY_SKIP_WEB_BUILD").ok().as_deref() == Some("1");
     if !skip_web && web_dir.join("package.json").exists() {
         let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
         let status = Command::new(npm)
@@ -46,7 +46,7 @@ fn main() {
 
     // Embed Per-Monitor v2 DPI + ComCtl6 manifest directly via MSVC linker.
     if cfg!(target_os = "windows") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        let manifest_path = manifest_dir.join("assets").join("shamsi.manifest");
+        let manifest_path = manifest_dir.join("assets").join("calentray.manifest");
         if manifest_path.exists() {
             println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
             println!(

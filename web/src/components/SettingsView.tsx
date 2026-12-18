@@ -119,7 +119,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       style={{ color: 'var(--text)' }}
     >
       <div
-        className={`shamsi-surface shamsi-ambient h-full flex flex-col overflow-hidden ${
+        className={`calentray-surface calentray-ambient h-full flex flex-col overflow-hidden ${
           isWebView2 ? 'rounded-none' : 'rounded-[20px] backdrop-blur-xl'
         }`}
         style={isWebView2 ? { boxShadow: 'none', border: 'none' } : undefined}
@@ -210,7 +210,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </nav>
 
         {/* Main Content */}
-        <main className="relative z-10 flex-1 overflow-y-auto shamsi-scroll px-4 py-3.5">
+        <main className="relative z-10 flex-1 overflow-y-auto calentray-scroll px-4 py-3.5">
           {tab === 'theme' && (
             <div className="grid grid-cols-[1fr_210px] gap-4 items-start animate-fade-slide">
               {/* Left Column: Controls */}

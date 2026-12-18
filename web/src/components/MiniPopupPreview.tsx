@@ -1,21 +1,33 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Clock, Moon, Sparkles } from 'lucide-react';
-import type { CalendarData, PrayerData } from '../types';
+import type { AppConfig, CalendarData, City } from '../types';
 import type { ResolvedTheme } from '../themes';
-import { formatNumericDate, formatTimePersian, toPersianDigits } from '../utils';
+import { formatNumericDate, toPersianDigits } from '../utils';
+import { buildPrayerRows, computePrayerTimes } from '../prayer';
 
 interface MiniPopupPreviewProps {
   theme: ResolvedTheme;
   calendar: CalendarData;
-  prayer: PrayerData;
+  city: City;
+  config: AppConfig;
 }
 
 export const MiniPopupPreview: React.FC<MiniPopupPreviewProps> = ({
   theme,
   calendar,
-  prayer,
+  city,
+  config,
 }) => {
   const isHeaderFilled = theme.preset.surface[theme.scheme].headerUseAccent;
+  const previewRows = useMemo(() => {
+    const times = computePrayerTimes(
+      { year: calendar.gy, month: calendar.gm, day: calendar.gd },
+      city,
+      config,
+    );
+    return buildPrayerRows(times, config.PrayerFormat);
+  }, [calendar.gy, calendar.gm, calendar.gd, city, config]);
+  const pick = (k: string) => previewRows.find((r) => r.key === k)?.displayTime ?? '';
   const shamsiNumeric = formatNumericDate(
     calendar.shamsi.year,
     calendar.shamsi.month,
@@ -134,11 +146,12 @@ export const MiniPopupPreview: React.FC<MiniPopupPreviewProps> = ({
           <span className="truncate font-medium">پیش‌نمایش زنده تم پاپ‌آپ</span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-4 gap-1">
           {[
-            { label: 'صبح', time: prayer.fajr, active: false },
-            { label: 'ظهر', time: prayer.dhuhr, active: false },
-            { label: 'مغرب', time: prayer.maghrib, active: true },
+            { label: 'صبح', time: pick('fajr'), active: false },
+            { label: 'ظهر', time: pick('dhuhr'), active: false },
+            { label: 'مغرب', time: pick('maghrib'), active: true },
+            { label: 'عشا', time: pick('isha'), active: false },
           ].map((it) => (
             <div
               key={it.label}
@@ -155,8 +168,8 @@ export const MiniPopupPreview: React.FC<MiniPopupPreviewProps> = ({
                 {it.active && <Clock className="w-2 h-2" />}
                 {it.label}
               </div>
-              <div className="text-[10px] font-bold ltr-num">
-                {formatTimePersian(it.time)}
+              <div className="text-[9px] font-bold ltr-num whitespace-nowrap">
+                {it.time}
               </div>
             </div>
           ))}

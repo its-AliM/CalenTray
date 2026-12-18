@@ -19,6 +19,24 @@ export interface City {
   tz: number;
 }
 
+export type PrayerMethodId =
+  | 'MWL'
+  | 'ISNA'
+  | 'Egypt'
+  | 'Makkah'
+  | 'Karachi'
+  | 'Tehran'
+  | 'Jafari'
+  | 'France'
+  | 'Russia'
+  | 'Singapore';
+
+export type PrayerAsrMethod = 'Standard' | 'Hanafi';
+export type PrayerMidnightMethod = 'Standard' | 'Jafari';
+export type PrayerHighLatsMethod = 'None' | 'NightMiddle' | 'OneSeventh' | 'AngleBased';
+export type PrayerTimeFormat = '24h' | '12h';
+export type PrayerRoundingMethod = 'nearest' | 'up' | 'down';
+
 export interface AppConfig {
   ShowEvents: number;
   ShowPrayer: number;
@@ -30,6 +48,12 @@ export interface AppConfig {
   ShowAfghanistanEvents: number;
   HoverDelayMs: number;
   CityIndex: number;
+  PrayerMethod: PrayerMethodId;
+  PrayerAsr: PrayerAsrMethod;
+  PrayerMidnight: PrayerMidnightMethod;
+  PrayerHighLats: PrayerHighLatsMethod;
+  PrayerFormat: PrayerTimeFormat;
+  PrayerRounding: PrayerRoundingMethod;
   HijriOffset: number;
   IconStyle: IconStyle;
   PopupTheme: PopupThemeId;
@@ -75,17 +99,6 @@ export interface CalendarData {
   isFriday: boolean;
 }
 
-export interface PrayerData {
-  cityName: string;
-  cityIndex: number;
-  fajr: string;    // HH:MM (latin 24h)
-  sunrise: string;
-  dhuhr: string;
-  sunset: string;
-  maghrib: string;
-  midnight: string;
-}
-
 export interface EventsMeta {
   source: 'bundled' | 'updated';
   updatedAt: string;
@@ -128,7 +141,6 @@ export interface AppState {
   config: AppConfig;
   windowsTheme: WindowsTheme;
   calendar: CalendarData;
-  prayer: PrayerData;
   customEvents: Record<string, string[]>;
   remoteEvents?: EventDataset | null;
   eventsMeta: EventsMeta;

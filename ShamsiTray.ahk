@@ -68,8 +68,14 @@ global Config := {
     ShowAfghanistanEvents:   0,
     HoverDelayMs:            500,
     CityIndex:               1,
+    PrayerMethod:            "Tehran",
+    PrayerAsr:               "Standard",
+    PrayerMidnight:          "Jafari",
+    PrayerHighLats:          "NightMiddle",
+    PrayerFormat:            "24h",
+    PrayerRounding:          "down",
     HijriOffset:             0,
-    IconStyle:               "badge",
+    IconStyle:               "auto",
     PopupTheme:              "fluent",
     SyncWinScheme:           1,
     SyncWinAccent:           1,
@@ -240,11 +246,29 @@ LoadConfig() {
     Config.ShowAfghanistanEvents   := ClampInt(IniRead(IniPath, "Events",  "ShowAfghanistan", "0"), 0, 1, 0)
     Config.HoverDelayMs            := ClampInt(IniRead(IniPath, "Behavior", "HoverDelayMs", "500"), 150, 2000, 500)
     Config.CityIndex       := ClampInt(IniRead(IniPath, "Prayer",  "CityIndex", "1"), 1, Cities.Length, 1)
+
+    pMethod := Trim(IniRead(IniPath, "Prayer", "Method", "Tehran"))
+    Config.PrayerMethod := RegExMatch(pMethod, "^(MWL|ISNA|Egypt|Makkah|Karachi|Tehran|Jafari|France|Russia|Singapore)$") ? pMethod : "Tehran"
+
+    pAsr := Trim(IniRead(IniPath, "Prayer", "Asr", "Standard"))
+    Config.PrayerAsr := (pAsr = "Hanafi") ? "Hanafi" : "Standard"
+
+    pMidnight := Trim(IniRead(IniPath, "Prayer", "Midnight", "Jafari"))
+    Config.PrayerMidnight := (pMidnight = "Standard") ? "Standard" : "Jafari"
+
+    pHighLats := Trim(IniRead(IniPath, "Prayer", "HighLats", "NightMiddle"))
+    Config.PrayerHighLats := RegExMatch(pHighLats, "^(None|NightMiddle|OneSeventh|AngleBased)$") ? pHighLats : "NightMiddle"
+
+    pFmt := Trim(IniRead(IniPath, "Prayer", "Format", "24h"))
+    Config.PrayerFormat := (pFmt = "12h") ? "12h" : "24h"
+
+    pRnd := Trim(IniRead(IniPath, "Prayer", "Rounding", "down"))
+    Config.PrayerRounding := RegExMatch(pRnd, "^(nearest|up|down)$") ? pRnd : "down"
     Config.HijriOffset     := ClampInt(IniRead(IniPath, "Hijri",   "Offset", "0"), -2, 2, 0)
 
-    style := Trim(IniRead(IniPath, "Icon", "Style", "badge"))
+    style := Trim(IniRead(IniPath, "Icon", "Style", "auto"))
     if (style != "badge" && style != "auto" && style != "white" && style != "black")
-        style := "badge"
+        style := "auto"
     Config.IconStyle := style
 
     theme := Trim(IniRead(IniPath, "Theme", "PopupTheme", "fluent"))
@@ -272,6 +296,12 @@ SaveConfig() {
     IniWrite(Config.ShowAfghanistanEvents,   IniPath, "Events",   "ShowAfghanistan")
     IniWrite(Config.HoverDelayMs,            IniPath, "Behavior", "HoverDelayMs")
     IniWrite(Config.CityIndex,       IniPath, "Prayer",   "CityIndex")
+    IniWrite(Config.PrayerMethod,    IniPath, "Prayer",   "Method")
+    IniWrite(Config.PrayerAsr,       IniPath, "Prayer",   "Asr")
+    IniWrite(Config.PrayerMidnight,  IniPath, "Prayer",   "Midnight")
+    IniWrite(Config.PrayerHighLats,  IniPath, "Prayer",   "HighLats")
+    IniWrite(Config.PrayerFormat,    IniPath, "Prayer",   "Format")
+    IniWrite(Config.PrayerRounding,  IniPath, "Prayer",   "Rounding")
     IniWrite(Config.HijriOffset,     IniPath, "Hijri",    "Offset")
     IniWrite(Config.IconStyle,       IniPath, "Icon",     "Style")
     IniWrite(Config.PopupTheme,      IniPath, "Theme",    "PopupTheme")
@@ -845,6 +875,33 @@ ApplyConfigPatch(m) {
         Config.HoverDelayMs := ClampInt(m["HoverDelayMs"], 150, 2000, Config.HoverDelayMs)
     if m.Has("CityIndex")
         Config.CityIndex := ClampInt(m["CityIndex"], 1, Cities.Length, Config.CityIndex)
+    if m.Has("PrayerMethod") {
+        pm := Trim(String(m["PrayerMethod"]))
+        if RegExMatch(pm, "^(MWL|ISNA|Egypt|Makkah|Karachi|Tehran|Jafari|France|Russia|Singapore)$")
+            Config.PrayerMethod := pm
+    }
+    if m.Has("PrayerAsr") {
+        pa := Trim(String(m["PrayerAsr"]))
+        Config.PrayerAsr := (pa = "Hanafi") ? "Hanafi" : "Standard"
+    }
+    if m.Has("PrayerMidnight") {
+        pmd := Trim(String(m["PrayerMidnight"]))
+        Config.PrayerMidnight := (pmd = "Standard") ? "Standard" : "Jafari"
+    }
+    if m.Has("PrayerHighLats") {
+        ph := Trim(String(m["PrayerHighLats"]))
+        if RegExMatch(ph, "^(None|NightMiddle|OneSeventh|AngleBased)$")
+            Config.PrayerHighLats := ph
+    }
+    if m.Has("PrayerFormat") {
+        pf := Trim(String(m["PrayerFormat"]))
+        Config.PrayerFormat := (pf = "12h") ? "12h" : "24h"
+    }
+    if m.Has("PrayerRounding") {
+        pr := Trim(String(m["PrayerRounding"]))
+        if RegExMatch(pr, "^(nearest|up|down)$")
+            Config.PrayerRounding := pr
+    }
     if m.Has("HijriOffset")
         Config.HijriOffset := ClampInt(m["HijriOffset"], -2, 2, Config.HijriOffset)
     if m.Has("IconStyle") {
@@ -880,8 +937,6 @@ BuildFullStatePayload(viewName) {
     wd := Integer(A_WDay)
     shamsi := GregorianToJalali(gy, gm, gd)
     hijri  := GregorianToHijri(gy, gm, gd, Config.HijriOffset)
-    city   := Cities[Config.CityIndex]
-    pt     := CalcPrayerTimesRaw(gy, gm, gd, city.lat, city.lon, city.tz)
 
     cityList := []
     for idx, c in Cities {
@@ -906,6 +961,12 @@ BuildFullStatePayload(viewName) {
             "ShowAfghanistanEvents",   Config.ShowAfghanistanEvents,
             "HoverDelayMs",            Config.HoverDelayMs,
             "CityIndex",       Config.CityIndex,
+            "PrayerMethod",    Config.PrayerMethod,
+            "PrayerAsr",       Config.PrayerAsr,
+            "PrayerMidnight",  Config.PrayerMidnight,
+            "PrayerHighLats",  Config.PrayerHighLats,
+            "PrayerFormat",    Config.PrayerFormat,
+            "PrayerRounding",  Config.PrayerRounding,
             "HijriOffset",     Config.HijriOffset,
             "IconStyle",       Config.IconStyle,
             "PopupTheme",      Config.PopupTheme,
@@ -938,16 +999,6 @@ BuildFullStatePayload(viewName) {
                 "monthName",   GMonths[gm],
                 "weekdayName", GWeek[wd]
             )
-        ),
-        "prayer", Map(
-            "cityName",  city.name,
-            "cityIndex", Config.CityIndex,
-            "fajr",      pt.fajr,
-            "sunrise",   pt.sunrise,
-            "dhuhr",     pt.dhuhr,
-            "sunset",    pt.sunset,
-            "maghrib",   pt.maghrib,
-            "midnight",  pt.midnight
         ),
         "customEvents", CustomEventsMap,
         "remoteEvents", IsObject(RemoteEventsObj) ? RemoteEventsObj : JSON.null,
@@ -1646,100 +1697,6 @@ GregorianToHijri(gy, gm, gd, offset := 0) {
     hd := l - ((709 * hm) // 24)
     hy := 30 * n + j - 30
     return { year: hy, month: hm, day: hd }
-}
-
-; ============================================================
-;  محاسبه آفلاین اوقات شرعی (روش مؤسسه ژئوفیزیک دانشگاه تهران)
-; ============================================================
-CalcPrayerTimesRaw(gy, gm, gd, lat, lon, tz) {
-    jd := GregorianToJDN(gy, gm, gd) - 0.5 - (lon / 360.0)
-
-    HourAngle(dayJd, angleDeg, isMorning) {
-        sp := SunPosition(dayJd)
-        dhuhr := FixHour(12.0 - sp.eqt)
-        cosH := (-Sin(D2R(angleDeg)) - Sin(D2R(lat)) * Sin(D2R(sp.decl)))
-              / (Cos(D2R(lat)) * Cos(D2R(sp.decl)))
-        if (cosH > 1.0)
-            cosH := 1.0
-        if (cosH < -1.0)
-            cosH := -1.0
-        H := R2D(ACos(cosH)) / 15.0
-        return dhuhr + (isMorning ? -H : H)
-    }
-
-    fajr    := HourAngle(jd + 5.0/24.0,  17.7,  true)
-    sunrise := HourAngle(jd + 6.0/24.0,  0.833, true)
-    spNoon  := SunPosition(jd + 12.0/24.0)
-    dhuhr   := FixHour(12.0 - spNoon.eqt)
-    sunset  := HourAngle(jd + 18.0/24.0, 0.833, false)
-    maghrib := HourAngle(jd + 18.5/24.0, 4.5,   false)
-
-    fajr    := HourAngle(jd + fajr/24.0,    17.7,  true)
-    sunrise := HourAngle(jd + sunrise/24.0, 0.833, true)
-    spNoon  := SunPosition(jd + dhuhr/24.0)
-    dhuhr   := FixHour(12.0 - spNoon.eqt)
-    sunset  := HourAngle(jd + sunset/24.0,  0.833, false)
-    maghrib := HourAngle(jd + maghrib/24.0, 4.5,   false)
-
-    shift    := tz - (lon / 15.0)
-    fajr     := FixHour(fajr + shift)
-    sunrise  := FixHour(sunrise + shift)
-    dhuhr    := FixHour(dhuhr + shift)
-    sunset   := FixHour(sunset + shift)
-    maghrib  := FixHour(maghrib + shift)
-    midnight := FixHour(sunset + FixHour(fajr - sunset) / 2.0)
-
-    return {
-        fajr:     FormatTimeHM24(fajr),
-        sunrise:  FormatTimeHM24(sunrise),
-        dhuhr:    FormatTimeHM24(dhuhr),
-        sunset:   FormatTimeHM24(sunset),
-        maghrib:  FormatTimeHM24(maghrib),
-        midnight: FormatTimeHM24(midnight)
-    }
-}
-
-SunPosition(jd) {
-    D := jd - 2451545.0
-    g := FixAngle(357.529 + 0.98560028 * D)
-    q := FixAngle(280.459 + 0.98564736 * D)
-    L := FixAngle(q + 1.915 * Sin(D2R(g)) + 0.020 * Sin(D2R(2.0 * g)))
-    e := 23.439 - 0.00000036 * D
-    RA := R2D(ATan2(Cos(D2R(e)) * Sin(D2R(L)), Cos(D2R(L)))) / 15.0
-    decl := R2D(ASin(Sin(D2R(e)) * Sin(D2R(L))))
-    eqt := q / 15.0 - FixHour(RA)
-    if (eqt > 12.0)
-        eqt -= 24.0
-    else if (eqt < -12.0)
-        eqt += 24.0
-    return { decl: decl, eqt: eqt }
-}
-
-D2R(d) => d * 0.017453292519943295
-R2D(r) => r * 57.29577951308232
-FixAngle(a) => a - 360.0 * Floor(a / 360.0)
-FixHour(h)  => h - 24.0 * Floor(h / 24.0)
-
-ATan2(y, x) {
-    static PI := 3.141592653589793
-    if (x > 0)
-        return ATan(y / x)
-    if (x < 0 && y >= 0)
-        return ATan(y / x) + PI
-    if (x < 0 && y < 0)
-        return ATan(y / x) - PI
-    if (x = 0 && y > 0)
-        return PI / 2.0
-    if (x = 0 && y < 0)
-        return -PI / 2.0
-    return 0.0
-}
-
-FormatTimeHM24(h) {
-    totalMin := Round(FixHour(h) * 60.0)
-    if (totalMin >= 1440)
-        totalMin -= 1440
-    return Format("{:02}:{:02}", totalMin // 60, Mod(totalMin, 60))
 }
 
 ; ============================================================

@@ -18,19 +18,20 @@ import {
   Sparkles,
   Stars,
   Sun,
+  SunMedium,
   Sunrise,
   Sunset,
 } from 'lucide-react';
 import type { AppConfig, AppState, EventItem, PopupThemeId } from '../types';
 import { THEME_PRESETS, type ResolvedTheme } from '../themes';
+import { formatNumericDate, toPersianDigits } from '../utils';
 import {
-  formatNumericDate,
-  formatTimePersian,
-  getNextPrayer,
-  getPrayerRows,
-  toPersianDigits,
+  buildPrayerRows,
+  computePrayerTimes,
+  getMethodShortLabel,
+  getNextPrayerFromRows,
   type PrayerKey,
-} from '../utils';
+} from '../prayer';
 import {
   FA_MONTHS,
   FA_WEEKDAYS,
@@ -65,8 +66,10 @@ const PRAYER_ICONS: Record<PrayerKey, React.FC<{ className?: string }>> = {
   fajr: Stars,
   sunrise: Sunrise,
   dhuhr: Sun,
+  asr: SunMedium,
   sunset: Sunset,
   maghrib: MoonStar,
+  isha: Moon,
   midnight: Moon,
 };
 
@@ -78,7 +81,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
   toastText,
   onQuickThemePatch,
 }) => {
-  const { calendar, config, customEvents, remoteEvents, eventsMeta, prayer, windowsTheme } = state;
+  const { calendar, config, customEvents, remoteEvents, eventsMeta, cities, windowsTheme } = state;
 
   const activeDataset = useMemo(
     () => getActiveDataset(remoteEvents),
@@ -215,10 +218,24 @@ export const PopupView: React.FC<PopupViewProps> = ({
   const hasHoliday =
     selectedInfo.isFriday || selectedEvents.some((ev) => ev.isHoliday);
 
-  const prayerRows = useMemo(() => getPrayerRows(prayer), [prayer]);
+  const selectedCity = useMemo(
+    () => cities.find((c) => c.index === config.CityIndex) ?? cities[0] ?? { index: 1, name: 'تهران', lat: 35.6892, lon: 51.389, tz: 3.5 },
+    [cities, config.CityIndex],
+  );
+
+  const prayerTimes = useMemo(
+    () => computePrayerTimes(selectedInfo.greg, selectedCity, config),
+    [selectedInfo.greg, selectedCity, config],
+  );
+
+  const prayerRows = useMemo(
+    () => buildPrayerRows(prayerTimes, config.PrayerFormat),
+    [prayerTimes, config.PrayerFormat],
+  );
+
   const nextPrayer = useMemo(
-    () => getNextPrayer(prayer, nowMinutes),
-    [prayer, nowMinutes],
+    () => (isSelectedToday ? getNextPrayerFromRows(prayerRows, nowMinutes) : null),
+    [isSelectedToday, prayerRows, nowMinutes],
   );
 
   const shamsiNumeric = formatNumericDate(
@@ -943,7 +960,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
             </section>
           )}
 
-          {/* Prayer Times Section (kept as-is for now) */}
+          {/* Prayer Times Section (PrayTime v3.2 - all 8 official times) */}
           {hasPrayer && (
             <section>
               <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
@@ -964,29 +981,49 @@ export const PopupView: React.FC<PopupViewProps> = ({
                     }}
                   >
                     <MapPin className="w-2.5 h-2.5" />
-                    {prayer.cityName}
+                    {selectedCity.name}
+                  </span>
+                  <span
+                    className="text-[9.5px] font-medium px-1.5 py-[1px] rounded-full shrink-0"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent-text)',
+                    }}
+                  >
+                    {getMethodShortLabel(config.PrayerMethod)}
                   </span>
                 </div>
 
-                {nextPrayer && (
+                {nextPrayer ? (
                   <span
-                    className="text-[10px] font-semibold truncate shrink-0"
+                    className="text-[9.5px] font-semibold truncate shrink-0"
                     style={{ color: 'var(--accent-text)' }}
                     title={`تا ${nextPrayer.label}`}
                   >
                     تا {nextPrayer.label}: {nextPrayer.countdownText}
                   </span>
+                ) : (
+                  <span
+                    className="text-[9.5px] font-medium truncate shrink-0"
+                    style={{ color: 'var(--text-subtle)' }}
+                  >
+                    {selectedInfo.shamsi.day} {selectedInfo.shamsiMonthName}
+                  </span>
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 {prayerRows.map((row) => {
                   const Icon = PRAYER_ICONS[row.key];
                   const isNext = nextPrayer?.key === row.key;
+                  const shortLabel = row.label
+                    .replace('اذان ', '')
+                    .replace(' آفتاب', '')
+                    .replace(' شرعی', '');
                   return (
                     <div
                       key={row.key}
-                      className="flex flex-col items-center justify-center py-2 px-1.5 rounded-[11px] transition-colors"
+                      className="flex flex-col items-center justify-center py-1.5 px-1 rounded-[10px] transition-colors"
                       style={{
                         background: isNext
                           ? 'var(--accent-soft)'
@@ -997,7 +1034,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                       }}
                     >
                       <div
-                        className="flex items-center gap-1 text-[10px] mb-0.5"
+                        className="flex items-center gap-0.5 text-[9.5px] mb-0.5"
                         style={{
                           color: isNext
                             ? 'var(--accent-text)'
@@ -1006,17 +1043,19 @@ export const PopupView: React.FC<PopupViewProps> = ({
                         }}
                       >
                         <Icon className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate">
-                          {row.label.replace(' شرعی', '')}
-                        </span>
+                        <span className="truncate">{shortLabel}</span>
                       </div>
                       <div
-                        className="text-[12.5px] font-bold ltr-num"
+                        className={`font-bold ltr-num whitespace-nowrap ${
+                          config.PrayerFormat === '12h'
+                            ? 'text-[10px]'
+                            : 'text-[11.5px]'
+                        }`}
                         style={{
                           color: isNext ? 'var(--accent-text)' : 'var(--text)',
                         }}
                       >
-                        {formatTimePersian(row.time)}
+                        {row.displayTime}
                       </div>
                     </div>
                   );

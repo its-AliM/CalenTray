@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   FileText,
   Globe,
   Monitor,
@@ -19,8 +21,20 @@ import type {
   AppState,
   IconStyle,
   PopupThemeId,
+  PrayerAsrMethod,
+  PrayerHighLatsMethod,
+  PrayerMethodId,
+  PrayerMidnightMethod,
+  PrayerRoundingMethod,
   SettingsTab,
 } from '../types';
+import {
+  ASR_METHODS,
+  HIGH_LATS_METHODS,
+  MIDNIGHT_METHODS,
+  PRAYER_METHODS,
+  ROUNDING_METHODS,
+} from '../prayer';
 import { THEME_PRESETS, resolveTheme } from '../themes';
 import { toPersianDigits } from '../utils';
 import { isWebView2, postToHost } from '../bridge';
@@ -58,6 +72,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState<AppConfig>(state.config);
   const [dirty, setDirty] = useState(false);
+  const [prayerAdvancedOpen, setPrayerAdvancedOpen] = useState(false);
 
   useEffect(() => {
     setDraft(state.config);
@@ -444,7 +459,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <MiniPopupPreview
                   theme={liveTheme}
                   calendar={state.calendar}
-                  prayer={state.prayer}
+                  city={
+                    state.cities.find((c) => c.index === draft.CityIndex) ??
+                    state.cities[0] ?? {
+                      index: 1,
+                      name: 'تهران',
+                      lat: 35.6892,
+                      lon: 51.389,
+                      tz: 3.5,
+                    }
+                  }
+                  config={draft}
                 />
                 <div
                   className="text-[10px] leading-relaxed px-2.5 py-2 rounded-[10px]"
@@ -484,7 +509,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
                 <ToggleRow
                   label="اوقات شرعی"
-                  desc="محاسبه دقیق آفلاین به روش مؤسسه ژئوفیزیک تهران"
+                  desc="محاسبه دقیق ۸ وقت شرعی"
                   checked={draft.ShowPrayer === 1}
                   onToggle={() =>
                     updateDraft('ShowPrayer', draft.ShowPrayer === 1 ? 0 : 1)
@@ -592,6 +617,275 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 </section>
               </div>
+
+              {/* Prayer Calculation Parameters */}
+              <section
+                className="p-3 rounded-[14px] space-y-2.5"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[12px] font-bold">
+                    پارامترهای محاسبه اوقات شرعی
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      className="text-[10.5px] font-semibold block mb-1"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      روش محاسبه
+                    </label>
+                    <select
+                      value={draft.PrayerMethod}
+                      onChange={(e) =>
+                        updateDraft(
+                          'PrayerMethod',
+                          e.target.value as PrayerMethodId,
+                        )
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        color: 'var(--text)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      {PRAYER_METHODS.map((m) => (
+                        <option
+                          key={m.id}
+                          value={m.id}
+                          style={{
+                            background:
+                              liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                            color:
+                              liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                          }}
+                        >
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="text-[10.5px] font-semibold block mb-1"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      قالب ساعت
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: '24h' as const, label: '۲۴ ساعته' },
+                        { id: '12h' as const, label: '۱۲ ساعته' },
+                      ].map((f) => {
+                        const active = draft.PrayerFormat === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => updateDraft('PrayerFormat', f.id)}
+                            className="py-1.5 rounded-[9px] text-[11px] font-bold transition-all cursor-pointer"
+                            style={{
+                              background: active
+                                ? 'var(--accent)'
+                                : 'var(--bg-elevated)',
+                              color: active ? 'var(--accent-fg)' : 'var(--text)',
+                              border: active
+                                ? '1px solid transparent'
+                                : '1px solid var(--border)',
+                            }}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Collapsible Advanced Prayer Settings */}
+                <div
+                  className="pt-1"
+                  style={{ borderTop: '1px solid var(--border-subtle)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPrayerAdvancedOpen((v) => !v)}
+                    className="w-full flex items-center justify-between py-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <span>تنظیمات پیشرفته</span>
+                    {prayerAdvancedOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {prayerAdvancedOpen && (
+                    <div className="grid grid-cols-2 gap-2.5 pt-2 animate-fade-slide">
+                      <div>
+                        <label
+                          className="text-[10.5px] font-semibold block mb-1"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          محاسبه نیمه‌شب
+                        </label>
+                        <select
+                          value={draft.PrayerMidnight}
+                          onChange={(e) =>
+                            updateDraft(
+                              'PrayerMidnight',
+                              e.target.value as PrayerMidnightMethod,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          {MIDNIGHT_METHODS.map((m) => (
+                            <option
+                              key={m.id}
+                              value={m.id}
+                              style={{
+                                background:
+                                  liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                                color:
+                                  liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                              }}
+                            >
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          className="text-[10.5px] font-semibold block mb-1"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          مذهب وقت عصر
+                        </label>
+                        <select
+                          value={draft.PrayerAsr}
+                          onChange={(e) =>
+                            updateDraft('PrayerAsr', e.target.value as PrayerAsrMethod)
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          {ASR_METHODS.map((m) => (
+                            <option
+                              key={m.id}
+                              value={m.id}
+                              style={{
+                                background:
+                                  liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                                color:
+                                  liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                              }}
+                            >
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          className="text-[10.5px] font-semibold block mb-1"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          عرض‌های جغرافیایی بالا
+                        </label>
+                        <select
+                          value={draft.PrayerHighLats}
+                          onChange={(e) =>
+                            updateDraft(
+                              'PrayerHighLats',
+                              e.target.value as PrayerHighLatsMethod,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          {HIGH_LATS_METHODS.map((m) => (
+                            <option
+                              key={m.id}
+                              value={m.id}
+                              style={{
+                                background:
+                                  liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                                color:
+                                  liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                              }}
+                            >
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          className="text-[10.5px] font-semibold block mb-1"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          گرد کردن دقیقه
+                        </label>
+                        <select
+                          value={draft.PrayerRounding}
+                          onChange={(e) =>
+                            updateDraft(
+                              'PrayerRounding',
+                              e.target.value as PrayerRoundingMethod,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          {ROUNDING_METHODS.map((m) => (
+                            <option
+                              key={m.id}
+                              value={m.id}
+                              style={{
+                                background:
+                                  liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                                color:
+                                  liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                              }}
+                            >
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
 
               {/* Hover Delay */}
               <section

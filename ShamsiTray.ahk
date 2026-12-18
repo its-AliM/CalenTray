@@ -3,13 +3,41 @@
 Persistent()
 
 ; ============================================================
-;  تقویم شمسی فارسی در سینی سیستم (AutoHotkey v2.0)
+;  تقویم شمسی فارسی در سینی سیستم (AutoHotkey v2.0 + WebView2 - نسخه ۳.۰)
 ;  فایل را حتماً با انکودینگ UTF-8 ذخیره کنید.
 ; ============================================================
 
-global IniPath    := A_ScriptDir "\settings.ini"
-global EventsPath := A_ScriptDir "\events.txt"
-global StartupLnk := A_Startup "\ShamsiTray.lnk"
+#Include %A_ScriptDir%\lib\JSON.ahk
+#Include %A_ScriptDir%\lib\WebView2\WebView2.ahk
+
+SetWorkingDir(A_ScriptDir)
+
+global AppVersion  := "3.0.0"
+global IniPath     := A_ScriptDir "\settings.ini"
+global EventsPath  := A_ScriptDir "\events.txt"
+global CachePath   := A_ScriptDir "\events_cache.ini"
+global WebDistDir  := A_ScriptDir "\web\dist"
+global WebDataDir  := EnvGet("LOCALAPPDATA") "\ShamsiTray\WebView2"
+global StartupLnk  := A_Startup "\ShamsiTray.lnk"
+global VirtualHost := "app.local"
+
+global DefaultApiUrl := "https://holidayapi.ir/jalali/{y}/{m}/{d}"
+
+global FaMonths := ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"]
+global FaWeek   := ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه", "شنبه"]
+global HMonths  := ["محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌قعده", "ذی‌حجه"]
+global GMonths  := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+global GWeek    := ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+global ValidThemes := Map(
+    "fluent",   { light: "#0067C0", dark: "#60CDFF", bgLight: "#F8F9FC", bgDark: "#1C1E24" },
+    "teal",     { light: "#0F766E", dark: "#2DD4BF", bgLight: "#F4FBFA", bgDark: "#0E1918" },
+    "aurora",   { light: "#6D28D9", dark: "#A78BFA", bgLight: "#FBF8FF", bgDark: "#131126" },
+    "midnight", { light: "#18181B", dark: "#E4E4E7", bgLight: "#FFFFFF", bgDark: "#0C0C0E" },
+    "sunset",   { light: "#B45309", dark: "#F59E0B", bgLight: "#FFFBF3", bgDark: "#19140E" },
+    "ocean",    { light: "#1D4ED8", dark: "#60A5FA", bgLight: "#F4F8FF", bgDark: "#0C1424" },
+    "rose",     { light: "#BE123C", dark: "#FB7185", bgLight: "#FFF6F8", bgDark: "#1A1016" }
+)
 
 global Cities := [
     { name: "تهران",     lat: 35.6892, lon: 51.3890, tz: 3.5 },
@@ -31,25 +59,71 @@ global Cities := [
 ]
 
 global Config := {
-    ShowEvents:    1,
-    ShowPrayer:    1,
-    ShowHijri:     1,
-    ShowGregorian: 1,
-    CityIndex:     1,
-    HijriOffset:   0,
-    IconStyle:     "badge"   ; badge | auto | white | black
+    ShowEvents:      1,
+    ShowPrayer:      1,
+    ShowHijri:       1,
+    ShowGregorian:   1,
+    UseOnlineEvents: 1,
+    EventsApiUrl:    DefaultApiUrl,
+    HoverDelayMs:    500,
+    CityIndex:       1,
+    HijriOffset:     0,
+    IconStyle:       "badge",
+    PopupTheme:      "fluent",
+    SyncWinScheme:   1,
+    SyncWinAccent:   1,
+    ColorScheme:     "dark",
+    CustomAccent:    "#0F766E"
 }
 
-global EventsMap       := Map()
-global HoverGui        := ""
-global HoverVisible    := false
-global SettingsGui     := ""
-global SettingsVisible := false
-global LastHoverTick   := 0
-global LastIconX       := 0
-global LastIconY       := 0
-global LastDateKey     := A_YYYY . A_MM . A_DD
-global IconToggle      := false
+global BuiltInEventsMap  := Map()
+global CustomEventsMap   := Map()
+global CustomEventsCount := 0
+global OnlineEvents      := []
+global OnlineEventsKey   := ""
+global OnlineEventsOk    := false
+global OnlineFetching    := false
+global OnlineLastError   := ""
+
+; WebView2 shared environment & controllers
+global WvEnv             := 0
+global WvEnvCreating     := false
+global WvEnvCallbacks    := []
+
+global PopupGui          := ""
+global PopupCtrl         := 0
+global PopupCore         := 0
+global PopupReady        := false
+global PopupInitializing := false
+global PopupShowPending  := false
+global PopupVisible      := false
+global PopupInteracting  := false
+global PopupLogicalW     := 356
+global PopupLogicalH     := 440
+global PopupLastDpr      := 0.0
+global PopupShowToken    := 0
+global PopupRect         := { left: 0, top: 0, right: 0, bottom: 0 }
+global IconRect          := { ok: false, left: 0, top: 0, right: 0, bottom: 0 }
+global LastActiveZoneTick := 0
+global LastPopupAnchor   := { mx: 0, my: 0, hwnd: 0, uid: 0 }
+
+global SettingsGui       := ""
+global SettingsCtrl      := 0
+global SettingsCore      := 0
+global SettingsReady     := false
+global SettingsVisible   := false
+global SettingsTab       := "theme"
+
+; Hover state
+global HoverPending      := false
+global PendingX          := 0
+global PendingY          := 0
+global PendingHwnd       := 0
+global PendingUid        := 0
+
+global LastDateKey       := A_YYYY . A_MM . A_DD
+global IconToggle        := false
+global LastWinThemeSig   := ""
 
 Init()
 
@@ -57,20 +131,52 @@ Init()
 ;  راه‌اندازی اولیه
 ; ============================================================
 Init() {
+    global LastWinThemeSig
+
+    if !FileExist(WebDistDir "\index.html") {
+        MsgBox("فایل رابط کاربری وب یافت نشد:`n" WebDistDir "\index.html`n`nلطفاً ابتدا دستور npm run build را در پوشه web اجرا کنید.", "تقویم شمسی", "Icon!")
+        ExitApp()
+    }
+
     LoadConfig()
     LoadAllEvents()
+    LoadCachedOnlineEvents()
     BuildTrayMenu()
     A_IconTip := ""
-    RefreshAll()
-    OnMessage(0x404, TrayNotifyHandler)
+    LastWinThemeSig := GetWindowsThemeSignature()
+    RefreshIcon()
+
+    OnMessage(0x404,  TrayNotifyHandler)
+    OnMessage(0x001A, SystemThemeChangeHandler) ; WM_SETTINGCHANGE
+    OnMessage(0x0320, SystemThemeChangeHandler) ; WM_DWMCOLORIZATIONCOLORCHANGED
+    OnExit(CleanupWebViews)
+
     SetTimer(CheckDayChange, 30000)
+    ; Warm up WebView2 popup silently after startup so first hover is instant
+    SetTimer(() => EnsurePopupWebView(), -400)
+    if (Config.UseOnlineEvents)
+        SetTimer(() => FetchOnlineEventsIfNeeded(false), -1200)
+}
+
+CleanupWebViews(*) {
+    global PopupCtrl, SettingsCtrl
+    try {
+        if IsObject(PopupCtrl)
+            PopupCtrl.Close()
+    }
+    try {
+        if IsObject(SettingsCtrl)
+            SettingsCtrl.Close()
+    }
 }
 
 BuildTrayMenu() {
     A_TrayMenu.Delete()
-    A_TrayMenu.Add("تنظیمات...", (*) => OpenSettings())
+    A_TrayMenu.Add("نمایش پاپ‌آپ", (*) => ShowPopupNearTray())
+    A_TrayMenu.Add("تنظیمات و تم...", (*) => OpenSettings("theme"))
+    A_TrayMenu.Add("بروزرسانی رویدادهای آنلاین", (*) => ManualRefreshOnline())
     A_TrayMenu.Add("ویرایش رویدادهای سفارشی", (*) => OpenEventsFile())
-    A_TrayMenu.Add("بروزرسانی آیکون و اطلاعات", (*) => RefreshAll())
+    A_TrayMenu.Add("بروزرسانی آیکون", (*) => RefreshAll())
     A_TrayMenu.Add()
     A_TrayMenu.Add("شروع خودکار با ویندوز", ToggleStartup)
     if FileExist(StartupLnk)
@@ -78,6 +184,12 @@ BuildTrayMenu() {
     A_TrayMenu.Add()
     A_TrayMenu.Add("راه‌اندازی مجدد", (*) => Reload())
     A_TrayMenu.Add("خروج", (*) => ExitApp())
+}
+
+ManualRefreshOnline() {
+    FetchOnlineEventsIfNeeded(true)
+    PushEventsUpdate()
+    SendToastToAll("رویدادهای روز بروزرسانی شد.")
 }
 
 ToggleStartup(*) {
@@ -88,12 +200,25 @@ ToggleStartup(*) {
         FileCreateShortcut(A_ScriptFullPath, StartupLnk, A_ScriptDir)
         A_TrayMenu.Check("شروع خودکار با ویندوز")
     }
+    if (SettingsReady)
+        PushFullState("settings")
+}
+
+RefreshIcon() {
+    s := GregorianToJalali(Integer(A_YYYY), Integer(A_MM), Integer(A_DD))
+    RenderTrayIcon(s.day)
 }
 
 RefreshAll() {
     LoadAllEvents()
-    s := GregorianToJalali(Integer(A_YYYY), Integer(A_MM), Integer(A_DD))
-    RenderTrayIcon(s.day)
+    LoadCachedOnlineEvents()
+    RefreshIcon()
+    if (PopupReady)
+        PushFullState("popup")
+    if (SettingsReady)
+        PushFullState("settings")
+    if (Config.UseOnlineEvents)
+        SetTimer(() => FetchOnlineEventsIfNeeded(false), -200)
 }
 
 CheckDayChange() {
@@ -109,27 +234,53 @@ CheckDayChange() {
 ;  تنظیمات و ذخیره در INI
 ; ============================================================
 LoadConfig() {
-    global Config
-    Config.ShowEvents    := ClampInt(IniRead(IniPath, "Display", "ShowEvents", "1"), 0, 1, 1)
-    Config.ShowPrayer    := ClampInt(IniRead(IniPath, "Display", "ShowPrayer", "1"), 0, 1, 1)
-    Config.ShowHijri     := ClampInt(IniRead(IniPath, "Display", "ShowHijri", "1"), 0, 1, 1)
-    Config.ShowGregorian := ClampInt(IniRead(IniPath, "Display", "ShowGregorian", "1"), 0, 1, 1)
-    Config.CityIndex     := ClampInt(IniRead(IniPath, "Prayer",  "CityIndex", "1"), 1, Cities.Length, 1)
-    Config.HijriOffset   := ClampInt(IniRead(IniPath, "Hijri",   "Offset", "0"), -2, 2, 0)
-    style := IniRead(IniPath, "Icon", "Style", "badge")
+    global Config, ValidThemes
+    Config.ShowEvents      := ClampInt(IniRead(IniPath, "Display", "ShowEvents", "1"), 0, 1, 1)
+    Config.ShowPrayer      := ClampInt(IniRead(IniPath, "Display", "ShowPrayer", "1"), 0, 1, 1)
+    Config.ShowHijri       := ClampInt(IniRead(IniPath, "Display", "ShowHijri", "1"), 0, 1, 1)
+    Config.ShowGregorian   := ClampInt(IniRead(IniPath, "Display", "ShowGregorian", "1"), 0, 1, 1)
+    Config.UseOnlineEvents := ClampInt(IniRead(IniPath, "Events",  "UseOnline", "1"), 0, 1, 1)
+    url := Trim(IniRead(IniPath, "Events", "ApiUrl", DefaultApiUrl))
+    Config.EventsApiUrl    := (url != "") ? url : DefaultApiUrl
+    Config.HoverDelayMs    := ClampInt(IniRead(IniPath, "Behavior", "HoverDelayMs", "500"), 150, 2000, 500)
+    Config.CityIndex       := ClampInt(IniRead(IniPath, "Prayer",  "CityIndex", "1"), 1, Cities.Length, 1)
+    Config.HijriOffset     := ClampInt(IniRead(IniPath, "Hijri",   "Offset", "0"), -2, 2, 0)
+
+    style := Trim(IniRead(IniPath, "Icon", "Style", "badge"))
     if (style != "badge" && style != "auto" && style != "white" && style != "black")
         style := "badge"
     Config.IconStyle := style
+
+    theme := Trim(IniRead(IniPath, "Theme", "PopupTheme", "fluent"))
+    if !ValidThemes.Has(theme)
+        theme := "fluent"
+    Config.PopupTheme    := theme
+    Config.SyncWinScheme := ClampInt(IniRead(IniPath, "Theme", "SyncWinScheme", "1"), 0, 1, 1)
+    Config.SyncWinAccent := ClampInt(IniRead(IniPath, "Theme", "SyncWinAccent", "1"), 0, 1, 1)
+
+    scheme := Trim(IniRead(IniPath, "Theme", "ColorScheme", "dark"))
+    Config.ColorScheme   := (scheme = "light") ? "light" : "dark"
+
+    accent := Trim(IniRead(IniPath, "Theme", "CustomAccent", "#0F766E"))
+    Config.CustomAccent  := RegExMatch(accent, "^#[0-9a-fA-F]{6}$") ? accent : "#0F766E"
 }
 
 SaveConfig() {
-    IniWrite(Config.ShowEvents,    IniPath, "Display", "ShowEvents")
-    IniWrite(Config.ShowPrayer,    IniPath, "Display", "ShowPrayer")
-    IniWrite(Config.ShowHijri,     IniPath, "Display", "ShowHijri")
-    IniWrite(Config.ShowGregorian, IniPath, "Display", "ShowGregorian")
-    IniWrite(Config.CityIndex,     IniPath, "Prayer",  "CityIndex")
-    IniWrite(Config.HijriOffset,   IniPath, "Hijri",   "Offset")
-    IniWrite(Config.IconStyle,     IniPath, "Icon",    "Style")
+    IniWrite(Config.ShowEvents,      IniPath, "Display",  "ShowEvents")
+    IniWrite(Config.ShowPrayer,      IniPath, "Display",  "ShowPrayer")
+    IniWrite(Config.ShowHijri,       IniPath, "Display",  "ShowHijri")
+    IniWrite(Config.ShowGregorian,   IniPath, "Display",  "ShowGregorian")
+    IniWrite(Config.UseOnlineEvents, IniPath, "Events",   "UseOnline")
+    IniWrite(Config.EventsApiUrl,    IniPath, "Events",   "ApiUrl")
+    IniWrite(Config.HoverDelayMs,    IniPath, "Behavior", "HoverDelayMs")
+    IniWrite(Config.CityIndex,       IniPath, "Prayer",   "CityIndex")
+    IniWrite(Config.HijriOffset,     IniPath, "Hijri",    "Offset")
+    IniWrite(Config.IconStyle,       IniPath, "Icon",     "Style")
+    IniWrite(Config.PopupTheme,      IniPath, "Theme",    "PopupTheme")
+    IniWrite(Config.SyncWinScheme,   IniPath, "Theme",    "SyncWinScheme")
+    IniWrite(Config.SyncWinAccent,   IniPath, "Theme",    "SyncWinAccent")
+    IniWrite(Config.ColorScheme,     IniPath, "Theme",    "ColorScheme")
+    IniWrite(Config.CustomAccent,    IniPath, "Theme",    "CustomAccent")
 }
 
 ClampInt(val, minV, maxV, fallback) {
@@ -145,323 +296,1128 @@ ClampInt(val, minV, maxV, fallback) {
 }
 
 ; ============================================================
-;  مدیریت هاور و کلیک روی آیکون سینی سیستم
+;  تشخیص زنده تم و رنگ تاکید ویندوز
 ; ============================================================
-TrayNotifyHandler(wParam, lParam, msg, hwnd) {
-    global LastHoverTick, LastIconX, LastIconY, HoverVisible, SettingsVisible
-    if (lParam = 0x200) { ; WM_MOUSEMOVE
-        if (SettingsVisible)
-            return
-        CoordMode("Mouse", "Screen")
-        MouseGetPos(&mx, &my)
-        LastHoverTick := A_TickCount
-        LastIconX := mx
-        LastIconY := my
-        if (!HoverVisible) {
-            ShowHoverPopup(mx, my)
-            SetTimer(CheckHoverLeave, 160)
-        }
-        return
-    }
-    if (lParam = 0x202) { ; WM_LBUTTONUP -> باز کردن تنظیمات
-        HideHoverPopup()
-        SetTimer(OpenSettings, -10)
-        return 0
-    }
-    if (lParam = 0x203) { ; جلوگیری از باز شدن پنجره دیباگ پیش‌فرض AHK
-        return 0
-    }
+SystemThemeChangeHandler(wParam, lParam, msg, hwnd) {
+    SetTimer(ApplyLiveWindowsTheme, -150)
 }
 
-CheckHoverLeave() {
-    global HoverVisible, HoverGui, LastHoverTick, LastIconX, LastIconY
-    if (!HoverVisible || !IsObject(HoverGui)) {
-        SetTimer(CheckHoverLeave, 0)
+ApplyLiveWindowsTheme() {
+    global LastWinThemeSig
+    sig := GetWindowsThemeSignature()
+    if (sig = LastWinThemeSig)
         return
-    }
-    CoordMode("Mouse", "Screen")
-    MouseGetPos(&cx, &cy)
-    inPopup := false
+    LastWinThemeSig := sig
+    RefreshIcon()
+    UpdateWindowChrome(PopupGui, PopupCtrl)
+    UpdateWindowChrome(SettingsGui, SettingsCtrl)
+    winTheme := BuildWindowsThemePayload()
+    if (PopupReady)
+        SendToWeb(PopupCore, Map("type", "theme", "payload", Map("windowsTheme", winTheme)))
+    if (SettingsReady)
+        SendToWeb(SettingsCore, Map("type", "theme", "payload", Map("windowsTheme", winTheme)))
+}
+
+GetWindowsThemeSignature() {
+    t := ReadWindowsThemeRaw()
+    return t.appsLight "|" t.sysLight "|" t.transparency "|" t.accent
+}
+
+ReadWindowsThemeRaw() {
+    appsLight    := IsLightTheme("AppsUseLightTheme")
+    sysLight     := IsLightTheme("SystemUsesLightTheme")
+    transparency := true
+    try transparency := (RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency") = 1)
+
+    accentHex := "#0F766E"
     try {
-        WinGetPos(&px, &py, &pw, &ph, HoverGui.Hwnd)
-        if (cx >= px && cx <= px + pw && cy >= py && cy <= py + ph)
-            inPopup := true
+        val := RegRead("HKCU\Software\Microsoft\Windows\DWM", "AccentColor")
+        u := val & 0xFFFFFFFF
+        r := u & 0xFF
+        g := (u >> 8) & 0xFF
+        b := (u >> 16) & 0xFF
+        accentHex := Format("#{:02X}{:02X}{:02X}", r, g, b)
+    } catch {
+        try {
+            val := RegRead("HKCU\Software\Microsoft\Windows\DWM", "ColorizationColor")
+            u := val & 0xFFFFFFFF
+            r := (u >> 16) & 0xFF
+            g := (u >> 8) & 0xFF
+            b := u & 0xFF
+            accentHex := Format("#{:02X}{:02X}{:02X}", r, g, b)
+        }
     }
-    nearIcon := (Abs(cx - LastIconX) <= 28 && Abs(cy - LastIconY) <= 28)
-    if (!inPopup && !nearIcon && (A_TickCount - LastHoverTick > 300))
-        HideHoverPopup()
+
+    palette := []
+    try {
+        buf := Buffer(32, 0)
+        sz := 32
+        rc := DllCall("advapi32\RegGetValueW"
+            , "Ptr",   0x80000001
+            , "WStr",  "Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"
+            , "WStr",  "AccentPalette"
+            , "UInt",  0x00000008
+            , "UInt*", 0
+            , "Ptr",   buf
+            , "UInt*", &sz
+            , "Int")
+        if (rc = 0 && sz >= 32) {
+            Loop 8 {
+                off := (A_Index - 1) * 4
+                r := NumGet(buf, off,     "UChar")
+                g := NumGet(buf, off + 1, "UChar")
+                b := NumGet(buf, off + 2, "UChar")
+                palette.Push(Format("#{:02X}{:02X}{:02X}", r, g, b))
+            }
+        }
+    }
+
+    return { appsLight: appsLight, sysLight: sysLight, transparency: transparency, accent: accentHex, palette: palette }
 }
 
-HideHoverPopup() {
-    global HoverVisible, HoverGui
-    HoverVisible := false
-    SetTimer(CheckHoverLeave, 0)
-    if IsObject(HoverGui) {
-        try HoverGui.Destroy()
-        HoverGui := ""
-    }
+GetActiveScheme() {
+    if (Config.SyncWinScheme)
+        return IsLightTheme("AppsUseLightTheme") ? "light" : "dark"
+    return (Config.ColorScheme = "light") ? "light" : "dark"
 }
 
-; ============================================================
-;  کارت شناور RTL هنگام نگه داشتن ماوس
-; ============================================================
-ShowHoverPopup(mx, my) {
-    global HoverGui, HoverVisible
-    HideHoverPopup()
+GetActiveAccentHex() {
+    if (Config.SyncWinAccent)
+        return ReadWindowsThemeRaw().accent
+    t := ValidThemes.Has(Config.PopupTheme) ? ValidThemes[Config.PopupTheme] : ValidThemes["fluent"]
+    return (GetActiveScheme() = "dark") ? t.dark : t.light
+}
 
-    static faMonths := ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"]
-    static faWeek   := ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنج‌شنبه", "جمعه", "شنبه"]
-    static hMonths  := ["محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌قعده", "ذی‌حجه"]
-    static gMonths  := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-    static gWeek    := ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+GetActiveBaseBgHex() {
+    t := ValidThemes.Has(Config.PopupTheme) ? ValidThemes[Config.PopupTheme] : ValidThemes["fluent"]
+    return (GetActiveScheme() = "dark") ? t.bgDark : t.bgLight
+}
 
-    gy := Integer(A_YYYY), gm := Integer(A_MM), gd := Integer(A_DD)
-    wd := Integer(A_WDay)
-    shamsi := GregorianToJalali(gy, gm, gd)
-    hijri  := GregorianToHijri(gy, gm, gd, Config.HijriOffset)
+ColorToWv2(hex, a := 255) {
+    h := LTrim(hex, "#")
+    r := Integer("0x" SubStr(h, 1, 2))
+    g := Integer("0x" SubStr(h, 3, 2))
+    b := Integer("0x" SubStr(h, 5, 2))
+    return (b << 24) | (g << 16) | (r << 8) | (a & 0xFF)
+}
 
-    light := IsLightTheme("AppsUseLightTheme")
-    bgCol     := light ? "FFFFFF" : "1E222A"
-    textCol   := light ? "1F2937" : "E5E7EB"
-    mutedCol  := light ? "6B7280" : "9CA3AF"
-    accentCol := light ? "0F766E" : "5EEAD4"
-    sepCol    := light ? "E2E8F0" : "334155"
-    hdrBg     := "0F766E"
-
-    W := 284
-    g := Gui("-Caption +AlwaysOnTop +ToolWindow +Border +E0x08000000")
-    g.BackColor := bgCol
-    g.MarginX := 0
-    g.MarginY := 0
-    g.SetFont("s11 Bold", "Segoe UI")
-
-    headerTxt := faWeek[wd] "، " ToPersianDigits(shamsi.day) " " faMonths[shamsi.month] " " ToPersianDigits(shamsi.year)
-    g.Add("Text", "x0 y0 w" W " h44 Center +0x200 +E0x2000 Background" hdrBg " cFFFFFF", headerTxt)
-
-    hasAny := false
-    firstSection := true
-
-    ; --- تقویم‌های ثانویه و سوم ---
-    if (Config.ShowHijri || Config.ShowGregorian) {
-        hasAny := true
-        firstSection := false
-        g.SetFont("s9.5 Norm", "Segoe UI")
-        yOpt := "y+10"
-        if (Config.ShowHijri) {
-            hTxt := ToPersianDigits(hijri.day) " " hMonths[hijri.month] " " ToPersianDigits(hijri.year)
-            g.Add("Text", "x16 " yOpt " w164 Left +E0x2000 c" textCol, hTxt)
-            g.Add("Text", "x184 yp w84 Right +E0x2000 c" mutedCol, "تاریخ قمری")
-            yOpt := "y+5"
-        }
-        if (Config.ShowGregorian) {
-            gTxt := gWeek[wd] ", " gd " " gMonths[gm] " " gy
-            g.Add("Text", "x16 " yOpt " w168 Left c" textCol, gTxt)
-            g.Add("Text", "x184 yp w84 Right +E0x2000 c" mutedCol, "تاریخ میلادی")
-        }
-    }
-
-    ; --- رویدادهای روز ---
-    if (Config.ShowEvents) {
-        hasAny := true
-        if (!firstSection)
-            g.Add("Text", "x16 y+9 w" (W - 32) " h1 Background" sepCol)
-        firstSection := false
-        g.SetFont("s9.5 Bold", "Segoe UI")
-        g.Add("Text", "x16 y+8 w" (W - 32) " Right +E0x2000 c" accentCol, "رویدادهای روز")
-        g.SetFont("s9 Norm", "Segoe UI")
-        evList := GetDayEvents(shamsi, hijri, gy, gm, gd)
-        if (evList.Length = 0) {
-            g.Add("Text", "x16 y+4 w" (W - 32) " Right +E0x2000 c" mutedCol, "مناسبت ثبت‌شده‌ای برای امروز وجود ندارد.")
-        } else {
-            for ev in evList
-                g.Add("Text", "x16 y+4 w" (W - 32) " Right +E0x2000 c" textCol, "• " ev)
-        }
-    }
-
-    ; --- اوقات شرعی ---
-    if (Config.ShowPrayer) {
-        hasAny := true
-        if (!firstSection)
-            g.Add("Text", "x16 y+9 w" (W - 32) " h1 Background" sepCol)
-        city := Cities[Config.CityIndex]
-        pt := CalcPrayerTimes(gy, gm, gd, city.lat, city.lon, city.tz)
-        g.SetFont("s9.5 Bold", "Segoe UI")
-        g.Add("Text", "x16 y+8 w" (W - 32) " Right +E0x2000 c" accentCol, "اوقات شرعی به افق " city.name)
-        g.SetFont("s9.5 Norm", "Segoe UI")
-
-        rows := [
-            ["اذان صبح",     pt.fajr],
-            ["طلوع آفتاب",   pt.sunrise],
-            ["اذان ظهر",     pt.dhuhr],
-            ["غروب آفتاب",   pt.sunset],
-            ["اذان مغرب",    pt.maghrib],
-            ["نیمه‌شب شرعی", pt.midnight]
-        ]
-        for idx, row in rows {
-            topGap := (idx = 1) ? "y+5" : "y+3"
-            g.Add("Text", "x16 " topGap " w90 Left c" textCol, row[2])
-            g.Add("Text", "x112 yp w156 Right +E0x2000 c" mutedCol, row[1])
-        }
-    }
-
-    if (!hasAny) {
-        g.SetFont("s9 Norm", "Segoe UI")
-        g.Add("Text", "x16 y+12 w" (W - 32) " Center +E0x2000 c" mutedCol, "برای انتخاب موارد نمایشی، روی آیکون کلیک کنید.")
-    }
-
-    g.Add("Text", "x0 y+10 w" W " h2")
-    ApplyRoundedCorners(g.Hwnd)
-
-    HoverGui := g
-    HoverVisible := true
-
-    g.Show("AutoSize Hide")
-    g.GetPos(, , &pw, &ph)
-
-    monIdx := GetMonitorAt(mx, my)
-    MonitorGetWorkArea(monIdx, &wL, &wT, &wR, &wB)
-
-    px := mx - (pw // 2)
-    py := my - ph - 16
-    if (py < wT + 4)
-        py := my + 24
-    if (px < wL + 8)
-        px := wL + 8
-    if (px + pw > wR - 8)
-        px := wR - pw - 8
-    if (py + ph > wB - 8)
-        py := wB - ph - 8
-    if (py < wT + 4)
-        py := wT + 4
-
-    g.Show("x" px " y" py " NoActivate")
+ColorToColorRef(hex) {
+    h := LTrim(hex, "#")
+    r := Integer("0x" SubStr(h, 1, 2))
+    g := Integer("0x" SubStr(h, 3, 2))
+    b := Integer("0x" SubStr(h, 5, 2))
+    return (b << 16) | (g << 8) | r
 }
 
 ; ============================================================
-;  پنل تنظیمات (باز شدن با کلیک چپ)
+;  مدیریت مشترک محیط WebView2 (سبک و کم‌مصرف)
 ; ============================================================
-OpenSettings() {
-    global SettingsGui, SettingsVisible
-    if (SettingsVisible && IsObject(SettingsGui)) {
-        SettingsGui.Show()
-        WinActivate(SettingsGui.Hwnd)
+EnsureWvEnv(cb) {
+    global WvEnv, WvEnvCreating, WvEnvCallbacks
+    if IsObject(WvEnv) {
+        cb(WvEnv)
         return
     }
+    WvEnvCallbacks.Push(cb)
+    if (WvEnvCreating)
+        return
+    WvEnvCreating := true
 
-    light     := IsLightTheme("AppsUseLightTheme")
-    bgCol     := light ? "F8FAFC" : "1E222A"
-    textCol   := light ? "1F2937" : "E5E7EB"
-    mutedCol  := light ? "64748B" : "9CA3AF"
-    accentCol := light ? "0F766E" : "5EEAD4"
-    sepCol    := light ? "E2E8F0" : "334155"
+    if !DirExist(WebDataDir)
+        DirCreate(WebDataDir)
 
-    W := 348
-    g := Gui("-MaximizeBox -MinimizeBox", "تنظیمات تقویم شمسی")
-    g.BackColor := bgCol
-    g.MarginX := 0
-    g.MarginY := 0
-    g.SetFont("s11 Bold", "Segoe UI")
-    g.Add("Text", "x0 y0 w" W " h46 Center +0x200 +E0x2000 Background0F766E cFFFFFF", "تنظیمات نمایش تقویم شمسی")
-
-    g.SetFont("s9.5 Bold", "Segoe UI")
-    g.Add("Text", "x20 y+14 w" (W - 40) " Right +E0x2000 c" accentCol, "موارد قابل نمایش هنگام هاور:")
-
-    g.SetFont("s9.5 Norm", "Segoe UI")
-    chkOpts := "x20 w" (W - 40) " h24 Right +0x200 +E0x2000 c" textCol
-    chkEvents := g.Add("CheckBox", chkOpts " y+6 Checked" Config.ShowEvents,    "نمایش رویدادهای روز")
-    chkPrayer := g.Add("CheckBox", chkOpts " y+4 Checked" Config.ShowPrayer,    "نمایش همه اوقات شرعی")
-    chkHijri  := g.Add("CheckBox", chkOpts " y+4 Checked" Config.ShowHijri,     "نمایش تاریخ قمری (عربی)")
-    chkGreg   := g.Add("CheckBox", chkOpts " y+4 Checked" Config.ShowGregorian, "نمایش تاریخ میلادی (انگلیسی)")
-
-    g.Add("Text", "x20 y+12 w" (W - 40) " h1 Background" sepCol)
-
-    ; انتخاب شهر برای اوقات شرعی
-    cityNames := []
-    for c in Cities
-        cityNames.Push(c.name)
-    ddlCity := g.Add("DropDownList", "x20 y+14 w165 +E0x3000 Choose" Config.CityIndex, cityNames)
-    g.Add("Text", "x192 yp+3 w136 Right +E0x2000 c" textCol, "شهر اوقات شرعی:")
-
-    ; تنظیم دستی تاریخ قمری
-    hijriLabels := ["-۲ روز", "-۱ روز", "۰ (پیش‌فرض)", "+۱ روز", "+۲ روز"]
-    ddlHijri := g.Add("DropDownList", "x20 y+10 w165 +E0x3000 Choose" (Config.HijriOffset + 3), hijriLabels)
-    g.Add("Text", "x192 yp+3 w136 Right +E0x2000 c" textCol, "تنظیم دستی قمری:")
-
-    ; ظاهر آیکون سینی سیستم
-    styleLabels := [
-        "نشان رنگی (خوانا روی همه تم‌ها)",
-        "شفاف هوشمند (هماهنگ با تسکبار)",
-        "شفاف (اعداد سفید)",
-        "شفاف (اعداد مشکی)"
-    ]
-    styleKeys := ["badge", "auto", "white", "black"]
-    curStyleIdx := 1
-    for idx, k in styleKeys {
-        if (k = Config.IconStyle)
-            curStyleIdx := idx
+    opts := {
+        AdditionalBrowserArguments: "--disable-features=Translate,msWebOOUI,msPdfOOUI,MediaRouter,AutofillServerCommunication --disable-background-networking --no-first-run --disable-sync"
     }
-    ddlStyle := g.Add("DropDownList", "x20 y+10 w185 +E0x3000 Choose" curStyleIdx, styleLabels)
-    g.Add("Text", "x210 yp+3 w118 Right +E0x2000 c" textCol, "ظاهر آیکون تری:")
+    p := WebView2.CreateEnvironmentAsync(opts, WebDataDir)
+    p.then(OnEnvCreated, OnEnvFailed)
+}
 
-    g.Add("Text", "x20 y+12 w" (W - 40) " h1 Background" sepCol)
+OnEnvCreated(env) {
+    global WvEnv, WvEnvCreating, WvEnvCallbacks
+    WvEnv := env
+    WvEnvCreating := false
+    cbs := WvEnvCallbacks
+    WvEnvCallbacks := []
+    for cb in cbs
+        cb(env)
+}
 
-    g.SetFont("s8.5 Norm", "Segoe UI")
-    g.Add("Text", "x20 y+8 w" (W - 40) " Right +E0x2000 c" mutedCol, "برای افزودن مناسبت‌های دلخواه، فایل events.txt را ویرایش کنید.")
-    btnEvents := g.Add("Button", "x20 y+6 w" (W - 40) " h28 +E0x2000", "ویرایش فایل رویدادهای سفارشی (events.txt)")
+OnEnvFailed(err) {
+    global WvEnvCreating, WvEnvCallbacks
+    WvEnvCreating := false
+    WvEnvCallbacks := []
+    MsgBox("راه‌اندازی WebView2 ناموفق بود.`nلطفاً از نصب Microsoft Edge WebView2 Runtime اطمینان حاصل کنید.`n`n" err.Message, "تقویم شمسی", "Icon!")
+}
 
-    g.SetFont("s9.5 Bold", "Segoe UI")
-    btnCancel := g.Add("Button", "x20 y+14 w148 h34 +E0x2000", "انصراف")
-    btnSave   := g.Add("Button", "x180 yp w148 h34 Default +E0x2000", "ذخیره و اعمال")
-    g.Add("Text", "x0 y+14 w" W " h2")
+ConfigureCoreWebView(core, ctrl, viewName) {
+    s := core.Settings
+    s.AreDefaultContextMenusEnabled := false
+    s.AreDevToolsEnabled            := false
+    s.IsStatusBarEnabled            := false
+    s.IsZoomControlEnabled          := false
+    s.AreBrowserAcceleratorKeysEnabled := false
 
-    SettingsGui := g
+    try ctrl.DefaultBackgroundColor := ColorToWv2(GetActiveBaseBgHex(), 255)
+    core.SetVirtualHostNameToFolderMapping(VirtualHost, WebDistDir, WebView2.HOST_RESOURCE_ACCESS_KIND.ALLOW)
+    core.add_WebMessageReceived((sender, args) => HandleWebMessage(args, viewName))
+    try core.add_ProcessFailed((sender, args) => HandleWebProcessFailed(args, viewName))
+    core.Navigate("https://" VirtualHost "/index.html#" viewName)
+}
+
+IsCtrlAlive(ctrl) {
+    if !IsObject(ctrl)
+        return false
+    try {
+        h := ctrl.ParentWindow
+        return (h != 0)
+    }
+    return false
+}
+
+SafeFillCtrl(ctrl, hwnd) {
+    if (!IsObject(ctrl) || !hwnd)
+        return false
+    try {
+        rc := Buffer(16, 0)
+        if DllCall("user32\GetClientRect", "Ptr", hwnd, "Ptr", rc) {
+            ctrl.Bounds := rc
+            return true
+        }
+    }
+    return false
+}
+
+ResetPopupWebView(resetEnv := false) {
+    global WvEnv, PopupCtrl, PopupCore, PopupReady, PopupInitializing, PopupVisible, PopupInteracting
+    PopupVisible      := false
+    PopupInteracting  := false
+    PopupReady        := false
+    PopupInitializing := false
+    SetTimer(CheckHoverLeave, 0)
+    if IsObject(PopupCtrl)
+        try PopupCtrl.Close()
+    PopupCtrl := 0
+    PopupCore := 0
+    if (resetEnv)
+        WvEnv := 0
+}
+
+HandleWebProcessFailed(args, viewName) {
+    kind := 0
+    try kind := args.ProcessFailedKind
+    ; 0 = BROWSER_PROCESS_EXITED -> reset shared env too
+    isBrowserExit := (kind = 0)
+    if (viewName = "popup") {
+        SetTimer(() => ResetPopupWebView(isBrowserExit), -10)
+    } else if (viewName = "settings") {
+        if (isBrowserExit)
+            SetTimer(() => (CloseSettings(), ResetPopupWebView(true)), -10)
+        else
+            SetTimer(CloseSettings, -10)
+    }
+}
+
+; ============================================================
+;  پنجره پاپ‌آپ هاور (WebView2 گرم و فوری)
+; ============================================================
+EnsurePopupWebView() {
+    global PopupGui, PopupCtrl, PopupCore, PopupInitializing
+    if IsObject(PopupCore) || PopupInitializing
+        return
+    PopupInitializing := true
+
+    if !IsObject(PopupGui) {
+        g := Gui("-Caption +AlwaysOnTop +ToolWindow +E0x08000000")
+        g.BackColor := LTrim(GetActiveBaseBgHex(), "#")
+        g.MarginX := 0
+        g.MarginY := 0
+        g.Show("Hide w" PopupLogicalW " h" PopupLogicalH)
+        ApplyModernFrame(g.Hwnd)
+        PopupGui := g
+    }
+
+    EnsureWvEnv((env) => env.CreateCoreWebView2ControllerAsync(PopupGui.Hwnd).then(
+        OnPopupCtrlReady,
+        (err) => (PopupInitializing := false)
+    ))
+}
+
+OnPopupCtrlReady(ctrl) {
+    global PopupCtrl, PopupCore, PopupGui, PopupInitializing
+    PopupCtrl := ctrl
+    PopupCore := ctrl.CoreWebView2
+    PopupInitializing := false
+
+    try ctrl.BoundsMode := WebView2.BOUNDS_MODE.USE_RAW_PIXELS
+    try ctrl.ShouldDetectMonitorScaleChanges := true
+    try ctrl.add_RasterizationScaleChanged((sender, args) => (
+        PopupVisible ? PositionAndResizePopup(LastPopupAnchor.mx, LastPopupAnchor.my, LastPopupAnchor.hwnd, LastPopupAnchor.uid, true) : 0
+    ))
+    ConfigureCoreWebView(PopupCore, ctrl, "popup")
+    SafeFillCtrl(ctrl, PopupGui.Hwnd)
+    try ctrl.IsVisible := false
+    try PopupCore.MemoryUsageTargetLevel := WebView2.MEMORY_USAGE_TARGET_LEVEL.LOW
+}
+
+; ============================================================
+;  پنجره تنظیمات (WebView2 ساخته شده هنگام نیاز)
+; ============================================================
+OpenSettings(tab := "theme") {
+    global SettingsGui, SettingsCtrl, SettingsCore, SettingsReady, SettingsVisible, SettingsTab
+    CancelPendingHover()
+    HideHoverPopup()
+    SettingsTab := tab
+
+    if (SettingsVisible && IsObject(SettingsGui)) {
+        if (IsObject(SettingsCtrl) && !IsCtrlAlive(SettingsCtrl)) {
+            CloseSettings()
+        } else {
+            SettingsGui.Show()
+            WinActivate(SettingsGui.Hwnd)
+            if (SettingsReady)
+                SendToWeb(SettingsCore, Map("type", "setTab", "payload", Map("tab", tab)))
+            return
+        }
+    }
+
+    if !IsObject(SettingsGui) {
+        g := Gui("-Caption +ToolWindow")
+        g.BackColor := LTrim(GetActiveBaseBgHex(), "#")
+        g.MarginX := 0
+        g.MarginY := 0
+        g.OnEvent("Close",  (*) => CloseSettings())
+        g.OnEvent("Escape", (*) => CloseSettings())
+
+        dpi := GetWindowDpi(g.Hwnd)
+        sw := Round(640 * dpi / 96.0)
+        sh := Round(540 * dpi / 96.0)
+        g.Show("Hide w" sw " h" sh)
+        ; Re-scale in case DPI updated after show
+        dpi := GetWindowDpi(g.Hwnd)
+        sw := Round(640 * dpi / 96.0)
+        sh := Round(540 * dpi / 96.0)
+        CenterWindowOnMouseMonitor(g.Hwnd, sw, sh)
+        ApplyModernFrame(g.Hwnd)
+        SettingsGui := g
+    }
+
     SettingsVisible := true
+    SettingsReady   := false
 
-    btnEvents.OnEvent("Click", (*) => OpenEventsFile())
-    btnSave.OnEvent("Click", SaveSettingsHandler)
-    btnCancel.OnEvent("Click", (*) => CloseSettings())
-    g.OnEvent("Close", (*) => CloseSettings())
-    g.OnEvent("Escape", (*) => CloseSettings())
+    EnsureWvEnv((env) => env.CreateCoreWebView2ControllerAsync(SettingsGui.Hwnd).then(
+        OnSettingsCtrlReady,
+        (err) => HandleSettingsCtrlFailed(err)
+    ))
+}
 
-    g.Show("AutoSize Center")
-
-    SaveSettingsHandler(*) {
-        Config.ShowEvents    := chkEvents.Value
-        Config.ShowPrayer    := chkPrayer.Value
-        Config.ShowHijri     := chkHijri.Value
-        Config.ShowGregorian := chkGreg.Value
-        Config.CityIndex     := ddlCity.Value
-        Config.HijriOffset   := ddlHijri.Value - 3
-        Config.IconStyle     := styleKeys[ddlStyle.Value]
-        SaveConfig()
-        RefreshAll()
-        CloseSettings()
+HandleSettingsCtrlFailed(err, retried := false) {
+    global SettingsGui, SettingsVisible, WvEnv
+    if (!retried && SettingsVisible && IsObject(SettingsGui)) {
+        WvEnv := 0
+        EnsureWvEnv((env) => env.CreateCoreWebView2ControllerAsync(SettingsGui.Hwnd).then(
+            OnSettingsCtrlReady,
+            (err2) => HandleSettingsCtrlFailed(err2, true)
+        ))
+        return
     }
+    CloseSettings()
+    MsgBox("باز کردن پنجره تنظیمات ناموفق بود:`n" err.Message, "تقویم شمسی", "Icon!")
+}
+
+OnSettingsCtrlReady(ctrl) {
+    global SettingsCtrl, SettingsCore, SettingsGui, SettingsVisible
+    if (!SettingsVisible || !IsObject(SettingsGui)) {
+        try ctrl.Close()
+        return
+    }
+    SettingsCtrl := ctrl
+    SettingsCore := ctrl.CoreWebView2
+
+    try ctrl.BoundsMode := WebView2.BOUNDS_MODE.USE_RAW_PIXELS
+    try ctrl.ShouldDetectMonitorScaleChanges := true
+    try ctrl.add_RasterizationScaleChanged((sender, args) => ResizeSettingsToLogical(640, 540))
+    ConfigureCoreWebView(SettingsCore, ctrl, "settings")
+    ResizeSettingsToLogical(640, 540)
+    try ctrl.IsVisible := true
+    SettingsGui.Show()
+    try DllCall("user32\SetForegroundWindow", "Ptr", SettingsGui.Hwnd)
+    try WinActivate(SettingsGui.Hwnd)
+}
+
+ResizeSettingsToLogical(logicalW, logicalH) {
+    global SettingsGui, SettingsCtrl
+    if !IsObject(SettingsGui)
+        return
+    scale := GetWebScale(SettingsCtrl, 0)
+    sw := Ceil(logicalW * scale)
+    sh := Ceil(logicalH * scale)
+    CenterWindowOnMouseMonitor(SettingsGui.Hwnd, sw, sh)
+    SafeFillCtrl(SettingsCtrl, SettingsGui.Hwnd)
 }
 
 CloseSettings() {
-    global SettingsGui, SettingsVisible
+    global SettingsGui, SettingsCtrl, SettingsCore, SettingsReady, SettingsVisible
     SettingsVisible := false
+    SettingsReady   := false
+    if IsObject(SettingsCtrl) {
+        try SettingsCtrl.Close()
+        SettingsCtrl := 0
+    }
+    SettingsCore := 0
     if IsObject(SettingsGui) {
         try SettingsGui.Destroy()
         SettingsGui := ""
     }
 }
 
+; ============================================================
+;  پل ارتباطی JSON بین WebView2 و AutoHotkey
+; ============================================================
+SendToWeb(core, payload) {
+    if !IsObject(core)
+        return
+    try {
+        jsonStr := JSON.stringify(payload, 0)
+        core.PostWebMessageAsJson(jsonStr)
+    }
+}
+
+SendToastToAll(text, variant := "ok") {
+    msg := Map("type", "toast", "payload", Map("text", text, "variant", variant))
+    if (PopupReady)
+        SendToWeb(PopupCore, msg)
+    if (SettingsReady)
+        SendToWeb(SettingsCore, msg)
+}
+
+PushFullState(targetView) {
+    core := (targetView = "popup") ? PopupCore : SettingsCore
+    if !IsObject(core)
+        return
+    SendToWeb(core, Map("type", "state", "payload", BuildFullStatePayload(targetView)))
+}
+
+PushEventsUpdate() {
+    payload := Map(
+        "type", "eventsUpdated",
+        "payload", Map(
+            "events", BuildEventsPayload(),
+            "onlineStatus", BuildOnlineStatusPayload()
+        )
+    )
+    if (PopupReady)
+        SendToWeb(PopupCore, payload)
+    if (SettingsReady)
+        SendToWeb(SettingsCore, payload)
+}
+
+HandleWebMessage(args, viewName) {
+    global PopupReady, PopupShowPending, PopupLogicalW, PopupLogicalH, PopupLastDpr, PopupInteracting
+    global SettingsReady, SettingsGui, LastPopupAnchor
+
+    raw := ""
+    try raw := args.WebMessageAsJson
+    if (raw = "")
+        return
+
+    try msg := JSON.parse(raw)
+    catch
+        return
+
+    if !(msg is Map) || !msg.Has("type")
+        return
+
+    mType := msg["type"]
+
+    switch mType {
+        case "ready":
+            if (viewName = "popup") {
+                PopupReady := true
+                PushFullState("popup")
+                if (PopupShowPending) {
+                    PopupShowPending := false
+                    ShowHoverPopup(LastPopupAnchor.mx, LastPopupAnchor.my, LastPopupAnchor.hwnd, LastPopupAnchor.uid)
+                }
+            } else if (viewName = "settings") {
+                SettingsReady := true
+                PushFullState("settings")
+            }
+
+        case "resize":
+            if (viewName = "popup") {
+                w := msg.Has("width")  ? Integer(Ceil(msg["width"]))  : PopupLogicalW
+                h := msg.Has("height") ? Integer(Ceil(msg["height"])) : PopupLogicalH
+                dpr := msg.Has("dpr")  ? Float(msg["dpr"])            : PopupLastDpr
+                changed := (w != PopupLogicalW || h != PopupLogicalH || Abs(dpr - PopupLastDpr) > 0.01)
+                if (w >= 200 && h >= 80 && changed) {
+                    PopupLogicalW := w
+                    PopupLogicalH := h
+                    if (dpr > 0.25)
+                        PopupLastDpr := dpr
+                    if (PopupVisible)
+                        PositionAndResizePopup(LastPopupAnchor.mx, LastPopupAnchor.my, LastPopupAnchor.hwnd, LastPopupAnchor.uid, true)
+                }
+            }
+
+        case "openSettings":
+            tab := msg.Has("tab") ? String(msg["tab"]) : "theme"
+            SetTimer(() => OpenSettings(tab), -10)
+
+        case "closeSettings":
+            SetTimer(CloseSettings, -10)
+
+        case "hidePopup":
+            SetTimer(HideHoverPopup, -10)
+
+        case "popupInteraction":
+            PopupInteracting := msg.Has("active") ? !!msg["active"] : false
+
+        case "setQuickTheme":
+            if (msg.Has("patch") && msg["patch"] is Map) {
+                ApplyConfigPatch(msg["patch"])
+                SaveConfig()
+                UpdateWindowChrome(PopupGui, PopupCtrl)
+                UpdateWindowChrome(SettingsGui, SettingsCtrl)
+                RefreshIcon()
+                if (SettingsReady)
+                    PushFullState("settings")
+            }
+
+        case "saveConfig":
+            if (msg.Has("config") && msg["config"] is Map) {
+                ApplyConfigPatch(msg["config"])
+                SaveConfig()
+                UpdateWindowChrome(PopupGui, PopupCtrl)
+                UpdateWindowChrome(SettingsGui, SettingsCtrl)
+                RefreshAll()
+                SendToastToAll("تنظیمات با موفقیت ذخیره شد.")
+                SetTimer(CloseSettings, -60)
+            }
+
+        case "refreshEvents":
+            SetTimer(ManualRefreshOnline, -10)
+
+        case "openEventsFile":
+            SetTimer(OpenEventsFile, -10)
+
+        case "toggleStartup":
+            SetTimer(ToggleStartup, -10)
+
+        case "copyText":
+            if (msg.Has("text"))
+                A_Clipboard := String(msg["text"])
+
+        case "startDrag":
+            if (SettingsVisible && IsObject(SettingsGui)) {
+                DllCall("ReleaseCapture")
+                PostMessage(0x00A1, 2, 0, , SettingsGui.Hwnd) ; WM_NCLBUTTONDOWN / HTCAPTION
+            }
+
+        case "reloadApp":
+            Reload()
+
+        case "quitApp":
+            ExitApp()
+    }
+}
+
+ApplyConfigPatch(m) {
+    global Config, ValidThemes
+    if m.Has("ShowEvents")
+        Config.ShowEvents := ClampInt(m["ShowEvents"], 0, 1, Config.ShowEvents)
+    if m.Has("ShowPrayer")
+        Config.ShowPrayer := ClampInt(m["ShowPrayer"], 0, 1, Config.ShowPrayer)
+    if m.Has("ShowHijri")
+        Config.ShowHijri := ClampInt(m["ShowHijri"], 0, 1, Config.ShowHijri)
+    if m.Has("ShowGregorian")
+        Config.ShowGregorian := ClampInt(m["ShowGregorian"], 0, 1, Config.ShowGregorian)
+    if m.Has("UseOnlineEvents")
+        Config.UseOnlineEvents := ClampInt(m["UseOnlineEvents"], 0, 1, Config.UseOnlineEvents)
+    if m.Has("EventsApiUrl") {
+        u := Trim(String(m["EventsApiUrl"]))
+        if (u != "")
+            Config.EventsApiUrl := u
+    }
+    if m.Has("HoverDelayMs")
+        Config.HoverDelayMs := ClampInt(m["HoverDelayMs"], 150, 2000, Config.HoverDelayMs)
+    if m.Has("CityIndex")
+        Config.CityIndex := ClampInt(m["CityIndex"], 1, Cities.Length, Config.CityIndex)
+    if m.Has("HijriOffset")
+        Config.HijriOffset := ClampInt(m["HijriOffset"], -2, 2, Config.HijriOffset)
+    if m.Has("IconStyle") {
+        st := Trim(String(m["IconStyle"]))
+        if (st = "badge" || st = "auto" || st = "white" || st = "black")
+            Config.IconStyle := st
+    }
+    if m.Has("PopupTheme") {
+        pt := Trim(String(m["PopupTheme"]))
+        if ValidThemes.Has(pt)
+            Config.PopupTheme := pt
+    }
+    if m.Has("SyncWinScheme")
+        Config.SyncWinScheme := ClampInt(m["SyncWinScheme"], 0, 1, Config.SyncWinScheme)
+    if m.Has("SyncWinAccent")
+        Config.SyncWinAccent := ClampInt(m["SyncWinAccent"], 0, 1, Config.SyncWinAccent)
+    if m.Has("ColorScheme") {
+        cs := Trim(String(m["ColorScheme"]))
+        Config.ColorScheme := (cs = "light") ? "light" : "dark"
+    }
+    if m.Has("CustomAccent") {
+        ca := Trim(String(m["CustomAccent"]))
+        if RegExMatch(ca, "^#[0-9a-fA-F]{6}$")
+            Config.CustomAccent := ca
+    }
+}
+
+; ============================================================
+;  ساخت Payload های JSON برای رابط کاربری
+; ============================================================
+BuildFullStatePayload(viewName) {
+    gy := Integer(A_YYYY), gm := Integer(A_MM), gd := Integer(A_DD)
+    wd := Integer(A_WDay)
+    shamsi := GregorianToJalali(gy, gm, gd)
+    hijri  := GregorianToHijri(gy, gm, gd, Config.HijriOffset)
+    city   := Cities[Config.CityIndex]
+    pt     := CalcPrayerTimesRaw(gy, gm, gd, city.lat, city.lon, city.tz)
+
+    cityList := []
+    for idx, c in Cities {
+        cityList.Push(Map("index", idx, "name", c.name, "lat", c.lat, "lon", c.lon, "tz", c.tz))
+    }
+
+    return Map(
+        "view",              viewName,
+        "initialTab",        SettingsTab,
+        "appVersion",        AppVersion,
+        "nowMinutes",        Integer(A_Hour) * 60 + Integer(A_Min),
+        "startupEnabled",    FileExist(StartupLnk) ? JSON.true : JSON.false,
+        "customEventsCount", CustomEventsCount,
+        "config", Map(
+            "ShowEvents",      Config.ShowEvents,
+            "ShowPrayer",      Config.ShowPrayer,
+            "ShowHijri",       Config.ShowHijri,
+            "ShowGregorian",   Config.ShowGregorian,
+            "UseOnlineEvents", Config.UseOnlineEvents,
+            "EventsApiUrl",    Config.EventsApiUrl,
+            "HoverDelayMs",    Config.HoverDelayMs,
+            "CityIndex",       Config.CityIndex,
+            "HijriOffset",     Config.HijriOffset,
+            "IconStyle",       Config.IconStyle,
+            "PopupTheme",      Config.PopupTheme,
+            "SyncWinScheme",   Config.SyncWinScheme,
+            "SyncWinAccent",   Config.SyncWinAccent,
+            "ColorScheme",     Config.ColorScheme,
+            "CustomAccent",    Config.CustomAccent
+        ),
+        "windowsTheme", BuildWindowsThemePayload(),
+        "calendar", Map(
+            "gy", gy, "gm", gm, "gd", gd, "wd", wd,
+            "isFriday", (wd = 6) ? JSON.true : JSON.false,
+            "shamsi", Map(
+                "year",        shamsi.year,
+                "month",       shamsi.month,
+                "day",         shamsi.day,
+                "monthName",   FaMonths[shamsi.month],
+                "weekdayName", FaWeek[wd]
+            ),
+            "hijri", Map(
+                "year",      hijri.year,
+                "month",     hijri.month,
+                "day",       hijri.day,
+                "monthName", HMonths[hijri.month]
+            ),
+            "gregorian", Map(
+                "year",        gy,
+                "month",       gm,
+                "day",         gd,
+                "monthName",   GMonths[gm],
+                "weekdayName", GWeek[wd]
+            )
+        ),
+        "prayer", Map(
+            "cityName",  city.name,
+            "cityIndex", Config.CityIndex,
+            "fajr",      pt.fajr,
+            "sunrise",   pt.sunrise,
+            "dhuhr",     pt.dhuhr,
+            "sunset",    pt.sunset,
+            "maghrib",   pt.maghrib,
+            "midnight",  pt.midnight
+        ),
+        "events",       BuildEventsPayload(),
+        "onlineStatus", BuildOnlineStatusPayload(),
+        "cities",       cityList
+    )
+}
+
+BuildWindowsThemePayload() {
+    raw := ReadWindowsThemeRaw()
+    return Map(
+        "appsUseLightTheme",    raw.appsLight    ? JSON.true : JSON.false,
+        "systemUsesLightTheme", raw.sysLight     ? JSON.true : JSON.false,
+        "transparencyEnabled",  raw.transparency ? JSON.true : JSON.false,
+        "accentColor",          raw.accent,
+        "accentPalette",        raw.palette
+    )
+}
+
+BuildEventsPayload() {
+    gy := Integer(A_YYYY), gm := Integer(A_MM), gd := Integer(A_DD)
+    shamsi := GregorianToJalali(gy, gm, gd)
+    hijri  := GregorianToHijri(gy, gm, gd, Config.HijriOffset)
+    rawList := GetDayEvents(shamsi, hijri, gy, gm, gd)
+    out := []
+    for item in rawList {
+        isHol := InStr(item, "تعطیل") ? JSON.true : JSON.false
+        out.Push(Map("text", item, "isHoliday", isHol))
+    }
+    return out
+}
+
+BuildOnlineStatusPayload() {
+    curKey := TodayJalaliKey()
+    src := (Config.UseOnlineEvents && OnlineEventsOk && OnlineEventsKey = curKey && OnlineEvents.Length > 0) ? "online" : "builtin"
+    return Map(
+        "ok",        OnlineEventsOk ? JSON.true : JSON.false,
+        "source",    src,
+        "key",       OnlineEventsKey,
+        "lastError", OnlineLastError,
+        "fetching",  OnlineFetching ? JSON.true : JSON.false
+    )
+}
+
+; ============================================================
+;  مدیریت هاور هوشمند روی آیکون سینی سیستم
+; ============================================================
+TrayNotifyHandler(wParam, lParam, msg, hwnd) {
+    global PopupVisible, HoverPending, PendingX, PendingY, PendingHwnd, PendingUid, SettingsVisible, LastActiveZoneTick
+
+    if (lParam = 0x201 || lParam = 0x202 || lParam = 0x204 || lParam = 0x205 || lParam = 0x207 || lParam = 0x208) {
+        CancelPendingHover()
+        HideHoverPopup()
+        return
+    }
+    if (lParam = 0x203) { ; Double-click
+        CancelPendingHover()
+        HideHoverPopup()
+        SetTimer(() => OpenSettings("theme"), -10)
+        return 0
+    }
+    if (lParam = 0x200) { ; WM_MOUSEMOVE
+        if (SettingsVisible)
+            return
+        if (GetKeyState("LButton", "P") || GetKeyState("RButton", "P") || GetKeyState("MButton", "P")) {
+            CancelPendingHover()
+            HideHoverPopup()
+            return
+        }
+        CoordMode("Mouse", "Screen")
+        MouseGetPos(&mx, &my)
+        PendingHwnd := hwnd
+        PendingUid  := wParam
+        if (PopupVisible) {
+            LastActiveZoneTick := A_TickCount
+            return
+        }
+        if (!HoverPending || Abs(mx - PendingX) > 14 || Abs(my - PendingY) > 14) {
+            PendingX := mx
+            PendingY := my
+            HoverPending := true
+            SetTimer(TryShowHover, -Config.HoverDelayMs)
+            SetTimer(MonitorPendingHover, 60)
+        }
+    }
+}
+
+CancelPendingHover() {
+    global HoverPending
+    HoverPending := false
+    SetTimer(TryShowHover, 0)
+    SetTimer(MonitorPendingHover, 0)
+}
+
+MonitorPendingHover() {
+    global HoverPending, PopupVisible, PendingX, PendingY, PendingHwnd, PendingUid
+    if (!HoverPending || PopupVisible) {
+        SetTimer(MonitorPendingHover, 0)
+        return
+    }
+    if (GetKeyState("LButton", "P") || GetKeyState("RButton", "P") || GetKeyState("MButton", "P")) {
+        CancelPendingHover()
+        return
+    }
+    CoordMode("Mouse", "Screen")
+    MouseGetPos(&cx, &cy)
+    rc := GetTrayIconRect(PendingHwnd, PendingUid, PendingX, PendingY)
+    if (rc.ok) {
+        if (cx < rc.left - 8 || cx > rc.right + 8 || cy < rc.top - 8 || cy > rc.bottom + 8)
+            CancelPendingHover()
+    } else if (Abs(cx - PendingX) > 20 || Abs(cy - PendingY) > 20) {
+        CancelPendingHover()
+    }
+}
+
+TryShowHover() {
+    global HoverPending, PopupVisible, PendingX, PendingY, PendingHwnd, PendingUid, SettingsVisible
+    if (!HoverPending || PopupVisible || SettingsVisible)
+        return
+    CancelPendingHover()
+    if (GetKeyState("LButton", "P") || GetKeyState("RButton", "P") || GetKeyState("MButton", "P"))
+        return
+    CoordMode("Mouse", "Screen")
+    MouseGetPos(&cx, &cy)
+    rc := GetTrayIconRect(PendingHwnd, PendingUid, PendingX, PendingY)
+    if (rc.ok) {
+        if (cx < rc.left - 8 || cx > rc.right + 8 || cy < rc.top - 8 || cy > rc.bottom + 8)
+            return
+    } else if (Abs(cx - PendingX) > 20 || Abs(cy - PendingY) > 20) {
+        return
+    }
+    ShowHoverPopup(cx, cy, PendingHwnd, PendingUid)
+}
+
+ShowPopupNearTray() {
+    monIdx := MonitorGetPrimary()
+    MonitorGetWorkArea(monIdx, &wL, &wT, &wR, &wB)
+    ShowHoverPopup(wR - 180, wB, 0, 0)
+}
+
+ShowHoverPopup(mx, my, trayHwnd, trayUid) {
+    global PopupGui, PopupCtrl, PopupCore, PopupReady, PopupShowPending, PopupVisible
+    global LastPopupAnchor, LastActiveZoneTick, PopupShowToken, PopupInteracting
+
+    LastPopupAnchor := { mx: mx, my: my, hwnd: trayHwnd, uid: trayUid }
+    if (IsObject(PopupCtrl) && !IsCtrlAlive(PopupCtrl))
+        ResetPopupWebView(true)
+    EnsurePopupWebView()
+
+    if (!PopupReady || !IsObject(PopupCore) || !IsObject(PopupCtrl)) {
+        PopupShowPending := true
+        return
+    }
+
+    ; Refresh Windows theme signature on show just in case we missed a broadcast
+    ApplyLiveWindowsTheme()
+    UpdateWindowChrome(PopupGui, PopupCtrl)
+
+    PopupShowToken += 1
+    PushFullState("popup")
+    SendToWeb(PopupCore, Map(
+        "type", "popupShown",
+        "payload", Map(
+            "nowMinutes", Integer(A_Hour) * 60 + Integer(A_Min),
+            "showToken",  PopupShowToken
+        )
+    ))
+
+    PopupInteracting := false
+    try PopupCore.MemoryUsageTargetLevel := WebView2.MEMORY_USAGE_TARGET_LEVEL.NORMAL
+    PositionAndResizePopup(mx, my, trayHwnd, trayUid, false)
+    try {
+        PopupCtrl.IsVisible := true
+    } catch {
+        ResetPopupWebView(true)
+        PopupShowPending := true
+        EnsurePopupWebView()
+        return
+    }
+    PopupVisible := true
+    LastActiveZoneTick := A_TickCount
+    SetTimer(CheckHoverLeave, 80)
+}
+
+PositionAndResizePopup(mx, my, trayHwnd, trayUid, onlyReposition := false) {
+    global PopupGui, PopupCtrl, PopupLogicalW, PopupLogicalH, PopupRect, IconRect
+    if !IsObject(PopupGui)
+        return
+
+    monIdx := GetMonitorAt(mx, my)
+    MonitorGet(monIdx, &mL, &mT, &mR, &mB)
+    MonitorGetWorkArea(monIdx, &wL, &wT, &wR, &wB)
+
+    scale := GetWebScale(PopupCtrl, monIdx)
+    pw := Ceil(PopupLogicalW * scale)
+    ph := Ceil(PopupLogicalH * scale)
+
+    if (trayHwnd != 0)
+        icon := GetTrayIconRect(trayHwnd, trayUid, mx, my)
+    else
+        icon := { ok: false, left: mx - 12, top: wB, right: mx + 12, bottom: mB }
+
+    anchorTop := icon.top
+    anchorBot := icon.bottom
+    if (icon.bottom >= wB + 10 && icon.top >= wB - 4)
+        anchorTop := Min(icon.top, wB)
+    else if (icon.top <= wT + 4 && icon.bottom <= wT + 20)
+        anchorBot := Max(icon.bottom, wT)
+
+    gap := Round(8 * scale)
+    px := ((icon.left + icon.right) // 2) - (pw // 2)
+    if (px < mL + 8)
+        px := mL + 8
+    if (px + pw > mR - 8)
+        px := mR - pw - 8
+
+    py := anchorTop - ph - gap
+    if (py < mT + 8)
+        py := anchorBot + gap
+
+    ; SWP_NOACTIVATE (0x0010) | SWP_SHOWWINDOW (0x0040)
+    DllCall("SetWindowPos", "Ptr", PopupGui.Hwnd, "Ptr", -1, "Int", px, "Int", py, "Int", pw, "Int", ph, "UInt", 0x0050)
+    ApplyRoundedRegionIfWin10(PopupGui.Hwnd, pw, ph, Round(12 * scale))
+    SafeFillCtrl(PopupCtrl, PopupGui.Hwnd)
+
+    IconRect  := icon
+    PopupRect := { left: px, top: py, right: px + pw, bottom: py + ph }
+}
+
+GetWebScale(ctrl, fallbackMonIdx := 0) {
+    global PopupLastDpr
+    if IsObject(ctrl) {
+        try {
+            rs := ctrl.RasterizationScale
+            zf := 1.0
+            try zf := ctrl.ZoomFactor
+            if (rs > 0.25)
+                return rs * (zf > 0.25 ? zf : 1.0)
+        }
+    }
+    if (PopupLastDpr > 0.25)
+        return PopupLastDpr
+    if (fallbackMonIdx)
+        return GetMonitorDpi(fallbackMonIdx) / 96.0
+    return A_ScreenDPI / 96.0
+}
+
+CheckHoverLeave() {
+    global PopupVisible, PopupGui, PopupInteracting, LastActiveZoneTick, PopupRect, IconRect
+    if (!PopupVisible || !IsObject(PopupGui)) {
+        SetTimer(CheckHoverLeave, 0)
+        return
+    }
+    if (PopupInteracting) {
+        LastActiveZoneTick := A_TickCount
+        return
+    }
+
+    CoordMode("Mouse", "Screen")
+    MouseGetPos(&cx, &cy)
+
+    inPopup := (cx >= PopupRect.left - 4 && cx <= PopupRect.right + 4
+             && cy >= PopupRect.top - 4 && cy <= PopupRect.bottom + 4)
+    inIcon  := (cx >= IconRect.left - 6 && cx <= IconRect.right + 6
+             && cy >= IconRect.top - 6 && cy <= IconRect.bottom + 6)
+
+    inBridge := false
+    if (PopupRect.bottom <= IconRect.top) {
+        inBridge := (cy >= PopupRect.bottom - 2 && cy <= IconRect.top + 2
+                  && cx >= Min(PopupRect.left, IconRect.left) - 6
+                  && cx <= Max(PopupRect.right, IconRect.right) + 6)
+    } else if (PopupRect.top >= IconRect.bottom) {
+        inBridge := (cy >= IconRect.bottom - 2 && cy <= PopupRect.top + 2
+                  && cx >= Min(PopupRect.left, IconRect.left) - 6
+                  && cx <= Max(PopupRect.right, IconRect.right) + 6)
+    }
+
+    if (!inPopup && (GetKeyState("LButton", "P") || GetKeyState("RButton", "P") || GetKeyState("MButton", "P"))) {
+        HideHoverPopup()
+        return
+    }
+
+    if (inPopup || inIcon || inBridge) {
+        LastActiveZoneTick := A_TickCount
+    } else if (A_TickCount - LastActiveZoneTick > 300) {
+        HideHoverPopup()
+    }
+}
+
+HideHoverPopup() {
+    global PopupVisible, PopupShowPending, PopupInteracting, PopupCtrl, PopupCore, PopupGui
+    PopupShowPending := false
+    PopupVisible     := false
+    PopupInteracting := false
+    SetTimer(CheckHoverLeave, 0)
+    if IsObject(PopupCtrl)
+        try PopupCtrl.IsVisible := false
+    if IsObject(PopupCore)
+        try PopupCore.MemoryUsageTargetLevel := WebView2.MEMORY_USAGE_TARGET_LEVEL.LOW
+    if IsObject(PopupGui)
+        try PopupGui.Hide()
+}
+
+GetTrayIconRect(hwnd, uid, mx, my) {
+    sz := (A_PtrSize = 8) ? 40 : 28
+    nii := Buffer(sz, 0)
+    NumPut("UInt", sz, nii, 0)
+    NumPut("Ptr", hwnd, nii, A_PtrSize)
+    NumPut("UInt", uid, nii, A_PtrSize * 2)
+    rc := Buffer(16, 0)
+    if (DllCall("shell32\Shell_NotifyIconGetRect", "Ptr", nii, "Ptr", rc, "Int") = 0) {
+        l := NumGet(rc, 0, "Int"), t := NumGet(rc, 4, "Int")
+        r := NumGet(rc, 8, "Int"), b := NumGet(rc, 12, "Int")
+        if (r > l && b > t && mx >= l - 12 && mx <= r + 12 && my >= t - 12 && my <= b + 12)
+            return { ok: true, left: l, top: t, right: r, bottom: b }
+    }
+
+    monIdx := GetMonitorAt(mx, my)
+    MonitorGet(monIdx, &mL, &mT, &mR, &mB)
+    MonitorGetWorkArea(monIdx, &wL, &wT, &wR, &wB)
+    if (my >= wB)
+        return { ok: false, left: mx - 12, top: wB, right: mx + 12, bottom: mB }
+    if (my <= wT)
+        return { ok: false, left: mx - 12, top: mT, right: mx + 12, bottom: wT }
+
+    pt := (my << 32) | (mx & 0xFFFFFFFF)
+    under := DllCall("WindowFromPoint", "Int64", pt, "Ptr")
+    if (under) {
+        root := DllCall("GetAncestor", "Ptr", under, "UInt", 2, "Ptr")
+        if (root) {
+            wrc := Buffer(16, 0)
+            if DllCall("GetWindowRect", "Ptr", root, "Ptr", wrc) {
+                wl := NumGet(wrc, 0, "Int"), wt := NumGet(wrc, 4, "Int")
+                wr := NumGet(wrc, 8, "Int"), wb := NumGet(wrc, 12, "Int")
+                if (wr - wl < 420 && wb - wt < 420)
+                    return { ok: false, left: mx - 12, top: wt, right: mx + 12, bottom: wb }
+            }
+        }
+    }
+    return { ok: false, left: mx - 12, top: my - 18, right: mx + 12, bottom: my + 12 }
+}
+
+; ============================================================
+;  ویرایش فایل رویدادهای سفارشی
+; ============================================================
 OpenEventsFile() {
     if !FileExist(EventsPath) {
-        sample := "; هر خط یک رویداد با فرمت زیر:`n"
+        sample := "; هر خط یک رویداد سفارشی با فرمت زیر:`n"
             . "; S:ماه/روز=توضیح   (شمسی، مثال: S:09/27=سالگرد شخصی)`n"
             . "; Q:ماه/روز=توضیح   (قمری، مثال: Q:01/10=عاشورای حسینی)`n"
             . "; G:ماه/روز=توضیح   (میلادی، مثال: G:01/01=آغاز سال نو میلادی)`n`n"
-            . "G:01/01=آغاز سال نو میلادی`n"
         FileAppend(sample, EventsPath, "UTF-8")
     }
     Run('notepad.exe "' EventsPath '"')
 }
 
 ; ============================================================
-;  رسم آیکون سینی سیستم با اعداد فارسی (GDI+ خالص -> PNG -> ICO)
+;  دریافت آنلاین رویدادها + کش UTF-16 روزانه
+; ============================================================
+TodayJalaliKey() {
+    s := GregorianToJalali(Integer(A_YYYY), Integer(A_MM), Integer(A_DD))
+    return Format("{:04}/{:02}/{:02}", s.year, s.month, s.day)
+}
+
+LoadCachedOnlineEvents() {
+    global OnlineEvents, OnlineEventsKey, OnlineEventsOk
+    curKey := TodayJalaliKey()
+    OnlineEvents    := []
+    OnlineEventsKey := curKey
+    OnlineEventsOk  := false
+    if !FileExist(CachePath)
+        return
+    try {
+        status := IniRead(CachePath, curKey, "Status", "")
+        if (status = "OK") {
+            raw := IniRead(CachePath, curKey, "Items", "")
+            if (raw != "") {
+                for part in StrSplit(raw, "|||") {
+                    item := Trim(part)
+                    if (item != "")
+                        AddUnique(OnlineEvents, item)
+                }
+            }
+            OnlineEventsOk := true
+        }
+    }
+}
+
+FetchOnlineEventsIfNeeded(force := false) {
+    global OnlineEvents, OnlineEventsKey, OnlineEventsOk, OnlineFetching, OnlineLastError
+    if (!Config.UseOnlineEvents && !force)
+        return
+    s := GregorianToJalali(Integer(A_YYYY), Integer(A_MM), Integer(A_DD))
+    curKey := Format("{:04}/{:02}/{:02}", s.year, s.month, s.day)
+    if (!force && OnlineEventsKey = curKey && OnlineEventsOk)
+        return
+
+    OnlineFetching  := true
+    OnlineLastError := ""
+    PushEventsUpdate()
+
+    url := Config.EventsApiUrl
+    url := StrReplace(url, "{y}", String(s.year))
+    url := StrReplace(url, "{m}", String(s.month))
+    url := StrReplace(url, "{d}", String(s.day))
+
+    try {
+        req := ComObject("WinHttp.WinHttpRequest.5.1")
+        req.SetTimeouts(1500, 1500, 2000, 2500)
+        req.Open("GET", url, false)
+        req.SetRequestHeader("User-Agent", "ShamsiTray/" AppVersion)
+        req.Send()
+        if (req.Status != 200) {
+            OnlineLastError := "HTTP " req.Status
+            OnlineFetching := false
+            PushEventsUpdate()
+            return
+        }
+
+        stream := ComObject("ADODB.Stream")
+        stream.Type := 1
+        stream.Open()
+        stream.Write(req.ResponseBody)
+        stream.Position := 0
+        stream.Type := 2
+        stream.Charset := "utf-8"
+        body := stream.ReadText()
+        stream.Close()
+
+        parsed := ParseEventsFromJson(body)
+        if !FileExist(CachePath)
+            FileAppend("", CachePath, "UTF-16")
+
+        joined := ""
+        for idx, ev in parsed
+            joined .= (idx > 1 ? "|||" : "") ev
+
+        IniWrite("OK",   CachePath, curKey, "Status")
+        IniWrite(joined, CachePath, curKey, "Items")
+
+        OnlineEvents    := parsed
+        OnlineEventsKey := curKey
+        OnlineEventsOk  := true
+    } catch as e {
+        OnlineLastError := e.Message
+    }
+
+    OnlineFetching := false
+    PushEventsUpdate()
+}
+
+ParseEventsFromJson(jsonText) {
+    results := []
+    try {
+        data := JSON.parse(jsonText)
+        if (data is Map && data.Has("events") && data["events"] is Array) {
+            for ev in data["events"] {
+                if (ev is Map && ev.Has("description")) {
+                    desc := Trim(String(ev["description"]))
+                    if (desc = "")
+                        continue
+                    isHol := (ev.Has("is_holiday") && ev["is_holiday"]) ? true : false
+                    if (isHol && !InStr(desc, "تعطیل"))
+                        desc .= " (تعطیل)"
+                    AddUnique(results, desc)
+                }
+            }
+            return results
+        }
+    }
+    return results
+}
+
+; ============================================================
+;  رسم آیکون سینی سیستم با اعداد فارسی بزرگ و دقیق (Multi-size ICO + Auto-Fit Path)
 ; ============================================================
 RenderTrayIcon(dayNum) {
     global IconToggle
@@ -478,100 +1434,169 @@ RenderTrayIcon(dayNum) {
         return
     }
 
-    size := 64
-    pBmp := 0, pG := 0, pFamily := 0, pFont := 0, pBrush := 0, pFormat := 0
+    isBadge := (Config.IconStyle = "badge")
+    bgArgb := 0x00000000
+    fgColor := 0xFFFFFFFF
 
-    if (DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", size, "Int", size, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &pBmp) = 0) {
-        DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBmp, "Ptr*", &pG)
-        DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pG, "Int", 4)
-        DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pG, "Int", 4)
-        DllCall("gdiplus\GdipGraphicsClear", "Ptr", pG, "UInt", 0x00000000)
-
+    if (isBadge) {
+        accHex := LTrim(GetActiveAccentHex(), "#")
+        ar := Integer("0x" SubStr(accHex, 1, 2))
+        ag := Integer("0x" SubStr(accHex, 3, 2))
+        ab := Integer("0x" SubStr(accHex, 5, 2))
+        bgArgb := (0xFF << 24) | (ar << 16) | (ag << 8) | ab
+        lum := (0.299 * ar + 0.587 * ag + 0.114 * ab) / 255.0
+        fgColor := (lum > 0.62) ? 0xFF0F172A : 0xFFFFFFFF
+    } else if (Config.IconStyle = "white") {
         fgColor := 0xFFFFFFFF
-        if (Config.IconStyle = "badge") {
-            DrawRoundedRect(pG, 3.0, 3.0, 58.0, 58.0, 14.0, 0xFF0F766E)
-            fgColor := 0xFFFFFFFF
-            fontSize := (StrLen(dayStr) = 1) ? 42.0 : 35.0
-            yShift := 1.0
-        } else if (Config.IconStyle = "white") {
-            fgColor := 0xFFFFFFFF
-            fontSize := (StrLen(dayStr) = 1) ? 48.0 : 41.0
-            yShift := 2.0
-        } else if (Config.IconStyle = "black") {
-            fgColor := 0xFF111827
-            fontSize := (StrLen(dayStr) = 1) ? 48.0 : 41.0
-            yShift := 2.0
-        } else { ; auto
-            fgColor := IsLightTheme("SystemUsesLightTheme") ? 0xFF111827 : 0xFFFFFFFF
-            fontSize := (StrLen(dayStr) = 1) ? 48.0 : 41.0
-            yShift := 2.0
-        }
+    } else if (Config.IconStyle = "black") {
+        fgColor := 0xFF111827
+    } else { ; auto
+        fgColor := IsLightTheme("SystemUsesLightTheme") ? 0xFF111827 : 0xFFFFFFFF
+    }
 
-        for fname in ["Tahoma", "Segoe UI", "Arial"] {
-            if (DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", fname, "Ptr", 0, "Ptr*", &pFamily) = 0)
-                break
-        }
-        if (pFamily) {
-            DllCall("gdiplus\GdipCreateFont", "Ptr", pFamily, "Float", fontSize, "Int", 1, "Int", 2, "Ptr*", &pFont)
-            DllCall("gdiplus\GdipCreateSolidFill", "UInt", fgColor, "Ptr*", &pBrush)
-            DllCall("gdiplus\GdipCreateStringFormat", "Int", 0x1000, "UShort", 0, "Ptr*", &pFormat)
-            DllCall("gdiplus\GdipSetStringFormatAlign", "Ptr", pFormat, "Int", 1)
-            DllCall("gdiplus\GdipSetStringFormatLineAlign", "Ptr", pFormat, "Int", 1)
+    pFamily := 0
+    for fname in ["Segoe UI", "Tahoma", "Arial"] {
+        if (DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", fname, "Ptr", 0, "Ptr*", &pFamily) = 0)
+            break
+    }
 
-            rectF := Buffer(16, 0)
-            NumPut("Float", 0.0, "Float", yShift, "Float", 64.0, "Float", 64.0, rectF)
-            DllCall("gdiplus\GdipDrawString", "Ptr", pG, "WStr", dayStr, "Int", -1, "Ptr", pFont, "Ptr", rectF, "Ptr", pFormat, "Ptr", pBrush)
-        }
+    clsid := Buffer(16, 0)
+    DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", clsid)
 
-        if pFormat
-            DllCall("gdiplus\GdipDeleteStringFormat", "Ptr", pFormat)
-        if pBrush
-            DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBrush)
-        if pFont
-            DllCall("gdiplus\GdipDeleteFont", "Ptr", pFont)
-        if pFamily
-            DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", pFamily)
-        if pG
-            DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG)
+    sizes := [16, 24, 32, 48, 64]
+    pngList := []
+    pngPath := A_Temp "\shamsi_tray_tmp.png"
 
-        pngPath := A_Temp "\shamsi_tray_tmp.png"
+    for sz in sizes {
+        pBmp := RenderDayIconBitmap(sz, dayStr, isBadge, bgArgb, fgColor, pFamily)
+        if (!pBmp)
+            continue
         try FileDelete(pngPath)
-        clsid := Buffer(16, 0)
-        DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", clsid)
         saved := (DllCall("gdiplus\GdipSaveImageToFile", "Ptr", pBmp, "WStr", pngPath, "Ptr", clsid, "Ptr", 0) = 0)
         DllCall("gdiplus\GdipDisposeImage", "Ptr", pBmp)
-
         if (saved && FileExist(pngPath)) {
-            pngBuf := FileRead(pngPath, "RAW")
+            buf := FileRead(pngPath, "RAW")
             try FileDelete(pngPath)
+            if (buf.Size > 0)
+                pngList.Push({ size: sz, buf: buf })
+        }
+    }
 
-            icoHdr := Buffer(22, 0)
-            NumPut("UShort", 0,           icoHdr, 0)
-            NumPut("UShort", 1,           icoHdr, 2)
-            NumPut("UShort", 1,           icoHdr, 4)
-            NumPut("UChar",  64,          icoHdr, 6)
-            NumPut("UChar",  64,          icoHdr, 7)
-            NumPut("UChar",  0,           icoHdr, 8)
-            NumPut("UChar",  0,           icoHdr, 9)
-            NumPut("UShort", 1,           icoHdr, 10)
-            NumPut("UShort", 32,          icoHdr, 12)
-            NumPut("UInt",   pngBuf.Size, icoHdr, 14)
-            NumPut("UInt",   22,          icoHdr, 18)
+    if (pFamily)
+        DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", pFamily)
 
-            IconToggle := !IconToggle
-            icoPath := A_Temp (IconToggle ? "\shamsi_tray_a.ico" : "\shamsi_tray_b.ico")
-            try {
-                f := FileOpen(icoPath, "w")
-                f.RawWrite(icoHdr, 22)
-                f.RawWrite(pngBuf, pngBuf.Size)
-                f.Close()
-                TraySetIcon(icoPath, 1, true)
-            }
+    if (pngList.Length > 0) {
+        count := pngList.Length
+        hdrSize := 6 + (count * 16)
+        icoHdr := Buffer(hdrSize, 0)
+        NumPut("UShort", 0,     icoHdr, 0)
+        NumPut("UShort", 1,     icoHdr, 2)
+        NumPut("UShort", count, icoHdr, 4)
+
+        offset := hdrSize
+        for idx, item in pngList {
+            pos := 6 + ((idx - 1) * 16)
+            dim := (item.size >= 256) ? 0 : item.size
+            NumPut("UChar",  dim,           icoHdr, pos + 0)
+            NumPut("UChar",  dim,           icoHdr, pos + 1)
+            NumPut("UChar",  0,             icoHdr, pos + 2)
+            NumPut("UChar",  0,             icoHdr, pos + 3)
+            NumPut("UShort", 1,             icoHdr, pos + 4)
+            NumPut("UShort", 32,            icoHdr, pos + 6)
+            NumPut("UInt",   item.buf.Size, icoHdr, pos + 8)
+            NumPut("UInt",   offset,        icoHdr, pos + 12)
+            offset += item.buf.Size
+        }
+
+        IconToggle := !IconToggle
+        icoPath := A_Temp (IconToggle ? "\shamsi_tray_a.ico" : "\shamsi_tray_b.ico")
+        try {
+            f := FileOpen(icoPath, "w")
+            f.RawWrite(icoHdr, hdrSize)
+            for item in pngList
+                f.RawWrite(item.buf, item.buf.Size)
+            f.Close()
+            TraySetIcon(icoPath, 1, true)
         }
     }
 
     DllCall("gdiplus\GdiplusShutdown", "Ptr", pToken)
     DllCall("FreeLibrary", "Ptr", hGdip)
+}
+
+RenderDayIconBitmap(size, dayStr, isBadge, bgArgb, fgColor, pFamily) {
+    pBmp := 0, pG := 0
+    if (DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", size, "Int", size, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &pBmp) != 0)
+        return 0
+
+    DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBmp, "Ptr*", &pG)
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pG, "Int", 4) ; SmoothingModeAntiAlias
+    DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", pG, "Int", 2) ; PixelOffsetModeHighQuality
+    DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pG, "Int", 4)
+    DllCall("gdiplus\GdipGraphicsClear", "Ptr", pG, "UInt", 0x00000000)
+
+    if (isBadge) {
+        pad := Max(0.25, size * 0.015)
+        rad := Max(2.5, size * 0.21)
+        DrawRoundedRect(pG, pad, pad, size - pad * 2.0, size - pad * 2.0, rad, bgArgb)
+    }
+
+    if (pFamily) {
+        pPath := 0, pFormat := 0, pBrush := 0, pPen := 0, pMatrix := 0
+        DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", &pPath)
+        DllCall("gdiplus\GdipCreateStringFormat", "Int", 0x4000, "UShort", 0, "Ptr*", &pFormat) ; StringFormatFlagsNoClip
+        layoutRect := Buffer(16, 0) ; 0,0,0,0
+        ; Add bold text at large reference emSize for exact vector ink-bounds measurement
+        DllCall("gdiplus\GdipAddPathString", "Ptr", pPath, "WStr", dayStr, "Int", -1, "Ptr", pFamily, "Int", 1, "Float", 120.0, "Ptr", layoutRect, "Ptr", pFormat)
+
+        bounds := Buffer(16, 0)
+        if (DllCall("gdiplus\GdipGetPathWorldBounds", "Ptr", pPath, "Ptr", bounds, "Ptr", 0, "Ptr", 0) = 0) {
+            bx := NumGet(bounds, 0, "Float")
+            by := NumGet(bounds, 4, "Float")
+            bw := NumGet(bounds, 8, "Float")
+            bh := NumGet(bounds, 12, "Float")
+
+            if (bw > 0.1 && bh > 0.1) {
+                ; Fill maximum available space while preserving glyph aspect ratio
+                maxW := isBadge ? (size * 0.84) : (size * 0.94)
+                maxH := isBadge ? (size * 0.76) : (size * 0.92)
+                ; Account slightly for crisp outline stroke thickness
+                strokeW := isBadge ? (size * 0.022) : (size * 0.032)
+                effW := Max(2.0, maxW - strokeW)
+                effH := Max(2.0, maxH - strokeW)
+                scale := Min(effW / bw, effH / bh)
+
+                DllCall("gdiplus\GdipCreateMatrix", "Ptr*", &pMatrix)
+                DllCall("gdiplus\GdipTranslateMatrix", "Ptr", pMatrix, "Float", -(bx + bw / 2.0), "Float", -(by + bh / 2.0), "Int", 1)
+                DllCall("gdiplus\GdipScaleMatrix",     "Ptr", pMatrix, "Float", scale, "Float", scale, "Int", 1)
+                DllCall("gdiplus\GdipTranslateMatrix", "Ptr", pMatrix, "Float", size / 2.0, "Float", size / 2.0, "Int", 1)
+                DllCall("gdiplus\GdipTransformPath",   "Ptr", pPath, "Ptr", pMatrix)
+
+                DllCall("gdiplus\GdipCreateSolidFill", "UInt", fgColor, "Ptr*", &pBrush)
+                DllCall("gdiplus\GdipFillPath", "Ptr", pG, "Ptr", pBrush, "Ptr", pPath)
+
+                ; Slight matching-color round stroke boosts readability on small 16px-24px tray icons
+                if (DllCall("gdiplus\GdipCreatePen1", "UInt", fgColor, "Float", strokeW, "Int", 2, "Ptr*", &pPen) = 0) {
+                    DllCall("gdiplus\GdipSetPenLineJoin", "Ptr", pPen, "Int", 2) ; LineJoinRound
+                    DllCall("gdiplus\GdipDrawPath", "Ptr", pG, "Ptr", pPen, "Ptr", pPath)
+                }
+            }
+        }
+
+        if pPen
+            DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
+        if pBrush
+            DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBrush)
+        if pMatrix
+            DllCall("gdiplus\GdipDeleteMatrix", "Ptr", pMatrix)
+        if pFormat
+            DllCall("gdiplus\GdipDeleteStringFormat", "Ptr", pFormat)
+        if pPath
+            DllCall("gdiplus\GdipDeletePath", "Ptr", pPath)
+    }
+
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG)
+    return pBmp
 }
 
 DrawRoundedRect(pG, x, y, w, h, r, argb) {
@@ -643,7 +1668,7 @@ GregorianToHijri(gy, gm, gd, offset := 0) {
 ; ============================================================
 ;  محاسبه آفلاین اوقات شرعی (روش مؤسسه ژئوفیزیک دانشگاه تهران)
 ; ============================================================
-CalcPrayerTimes(gy, gm, gd, lat, lon, tz) {
+CalcPrayerTimesRaw(gy, gm, gd, lat, lon, tz) {
     jd := GregorianToJDN(gy, gm, gd) - 0.5 - (lon / 360.0)
 
     HourAngle(dayJd, angleDeg, isMorning) {
@@ -666,7 +1691,6 @@ CalcPrayerTimes(gy, gm, gd, lat, lon, tz) {
     sunset  := HourAngle(jd + 18.0/24.0, 0.833, false)
     maghrib := HourAngle(jd + 18.5/24.0, 4.5,   false)
 
-    ; دور دوم برای دقت بالاتر
     fajr    := HourAngle(jd + fajr/24.0,    17.7,  true)
     sunrise := HourAngle(jd + sunrise/24.0, 0.833, true)
     spNoon  := SunPosition(jd + dhuhr/24.0)
@@ -674,21 +1698,21 @@ CalcPrayerTimes(gy, gm, gd, lat, lon, tz) {
     sunset  := HourAngle(jd + sunset/24.0,  0.833, false)
     maghrib := HourAngle(jd + maghrib/24.0, 4.5,   false)
 
-    shift   := tz - (lon / 15.0)
-    fajr    := FixHour(fajr + shift)
-    sunrise := FixHour(sunrise + shift)
-    dhuhr   := FixHour(dhuhr + shift)
-    sunset  := FixHour(sunset + shift)
-    maghrib := FixHour(maghrib + shift)
+    shift    := tz - (lon / 15.0)
+    fajr     := FixHour(fajr + shift)
+    sunrise  := FixHour(sunrise + shift)
+    dhuhr    := FixHour(dhuhr + shift)
+    sunset   := FixHour(sunset + shift)
+    maghrib  := FixHour(maghrib + shift)
     midnight := FixHour(sunset + FixHour(fajr - sunset) / 2.0)
 
     return {
-        fajr:     FormatTimeHM(fajr),
-        sunrise:  FormatTimeHM(sunrise),
-        dhuhr:    FormatTimeHM(dhuhr),
-        sunset:   FormatTimeHM(sunset),
-        maghrib:  FormatTimeHM(maghrib),
-        midnight: FormatTimeHM(midnight)
+        fajr:     FormatTimeHM24(fajr),
+        sunrise:  FormatTimeHM24(sunrise),
+        dhuhr:    FormatTimeHM24(dhuhr),
+        sunset:   FormatTimeHM24(sunset),
+        maghrib:  FormatTimeHM24(maghrib),
+        midnight: FormatTimeHM24(midnight)
     }
 }
 
@@ -728,58 +1752,214 @@ ATan2(y, x) {
     return 0.0
 }
 
-FormatTimeHM(h) {
+FormatTimeHM24(h) {
     totalMin := Round(FixHour(h) * 60.0)
     if (totalMin >= 1440)
         totalMin -= 1440
-    return ToPersianDigits(Format("{:02}:{:02}", totalMin // 60, Mod(totalMin, 60)))
+    return Format("{:02}:{:02}", totalMin // 60, Mod(totalMin, 60))
 }
 
 ; ============================================================
-;  رویدادهای پیش‌فرض + بارگذاری از events.txt
+;  دیتابیس داخلی مناسبت‌های رسمی + بارگذاری events.txt
 ; ============================================================
 LoadAllEvents() {
-    global EventsMap
-    EventsMap := Map()
+    global BuiltInEventsMap, CustomEventsMap, CustomEventsCount
+    BuiltInEventsMap  := Map()
+    CustomEventsMap   := Map()
+    CustomEventsCount := 0
 
-    AddEvent("S:01/01", "جشن نوروز و آغاز سال نو")
-    AddEvent("S:01/02", "عید نوروز")
-    AddEvent("S:01/03", "عید نوروز")
-    AddEvent("S:01/04", "عید نوروز")
-    AddEvent("S:01/12", "روز جمهوری اسلامی")
-    AddEvent("S:01/13", "جشن سیزده‌بدر (روز طبیعت)")
-    AddEvent("S:02/01", "روز بزرگداشت سعدی")
-    AddEvent("S:02/12", "روز معلم")
-    AddEvent("S:02/25", "روز بزرگداشت فردوسی")
-    AddEvent("S:03/14", "رحلت امام خمینی")
-    AddEvent("S:03/15", "قیام ۱۵ خرداد")
-    AddEvent("S:07/01", "آغاز سال تحصیلی")
-    AddEvent("S:07/08", "روز بزرگداشت مولوی")
-    AddEvent("S:07/20", "روز بزرگداشت حافظ")
-    AddEvent("S:08/13", "روز دانش‌آموز")
-    AddEvent("S:09/16", "روز دانشجو")
-    AddEvent("S:09/30", "شب یلدا (جشن چله)")
-    AddEvent("S:10/20", "سالروز شهادت امیرکبیر")
-    AddEvent("S:11/22", "پیروزی انقلاب اسلامی")
-    AddEvent("S:12/15", "روز درختکاری")
-    AddEvent("S:12/29", "روز ملی شدن صنعت نفت")
+    ; --- مناسبت‌های رسمی شمسی ---
+    AddMapEvent(BuiltInEventsMap, "S:01/01", "جشن نوروز و آغاز سال نو (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:01/02", "عید نوروز (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:01/03", "عید نوروز (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:01/04", "عید نوروز (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:01/06", "روز امید، روز شادباش‌نویسی")
+    AddMapEvent(BuiltInEventsMap, "S:01/10", "جشن آبان‌گاه")
+    AddMapEvent(BuiltInEventsMap, "S:01/12", "روز جمهوری اسلامی (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:01/13", "جشن سیزده‌بدر (روز طبیعت) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:01/17", "جشن سروشگان")
+    AddMapEvent(BuiltInEventsMap, "S:01/19", "جشن فروردینگان")
+    AddMapEvent(BuiltInEventsMap, "S:01/20", "روز ملی فناوری هسته‌ای")
+    AddMapEvent(BuiltInEventsMap, "S:01/23", "روز دندانپزشک")
+    AddMapEvent(BuiltInEventsMap, "S:01/25", "روز بزرگداشت عطار نیشابوری")
+    AddMapEvent(BuiltInEventsMap, "S:01/29", "روز ارتش جمهوری اسلامی ایران")
 
-    AddEvent("Q:01/09", "تاسوعای حسینی")
-    AddEvent("Q:01/10", "عاشورای حسینی")
-    AddEvent("Q:02/20", "اربعین حسینی")
-    AddEvent("Q:02/28", "رحلت پیامبر اکرم (ص) و شهادت امام حسن (ع)")
-    AddEvent("Q:03/17", "میلاد پیامبر اکرم (ص) و امام صادق (ع)")
-    AddEvent("Q:06/03", "شهادت حضرت فاطمه زهرا (س)")
-    AddEvent("Q:06/20", "ولادت حضرت فاطمه زهرا (س) و روز مادر")
-    AddEvent("Q:07/13", "ولادت حضرت علی (ع) و روز پدر")
-    AddEvent("Q:07/27", "عید مبعث پیامبر اکرم (ص)")
-    AddEvent("Q:08/15", "نیمه شعبان و ولادت حضرت مهدی (عج)")
-    AddEvent("Q:09/21", "شهادت حضرت علی (ع)")
-    AddEvent("Q:10/01", "عید سعید فطر")
-    AddEvent("Q:10/02", "تعطیلات عید سعید فطر")
-    AddEvent("Q:12/10", "عید سعید قربان")
-    AddEvent("Q:12/18", "عید سعید غدیر خم")
+    AddMapEvent(BuiltInEventsMap, "S:02/01", "روز بزرگداشت سعدی")
+    AddMapEvent(BuiltInEventsMap, "S:02/03", "روز بزرگداشت شیخ بهایی / روز معماری")
+    AddMapEvent(BuiltInEventsMap, "S:02/09", "روز شوراها")
+    AddMapEvent(BuiltInEventsMap, "S:02/10", "روز ملی خلیج فارس")
+    AddMapEvent(BuiltInEventsMap, "S:02/12", "روز معلم")
+    AddMapEvent(BuiltInEventsMap, "S:02/15", "روز بزرگداشت شیخ صدوق / جشن میانه بهار")
+    AddMapEvent(BuiltInEventsMap, "S:02/17", "روز اسناد ملی و میراث مکتوب")
+    AddMapEvent(BuiltInEventsMap, "S:02/25", "روز بزرگداشت فردوسی / روز پاسداشت زبان فارسی")
+    AddMapEvent(BuiltInEventsMap, "S:02/28", "روز بزرگداشت حکیم عمر خیام")
 
+    AddMapEvent(BuiltInEventsMap, "S:03/01", "روز بهره‌وری و بزرگداشت ملاصدرا")
+    AddMapEvent(BuiltInEventsMap, "S:03/03", "فتح خرمشهر / روز مقاومت، ایثار و پیروزی")
+    AddMapEvent(BuiltInEventsMap, "S:03/14", "رحلت حضرت امام خمینی (ره) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:03/15", "قیام ۱۵ خرداد (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:03/20", "روز جهانی صنایع دستی")
+    AddMapEvent(BuiltInEventsMap, "S:03/25", "روز گل و گیاه")
+    AddMapEvent(BuiltInEventsMap, "S:03/27", "روز جهاد کشاورزی")
+
+    AddMapEvent(BuiltInEventsMap, "S:04/01", "روز اصناف / جشن آب‌پاشونک")
+    AddMapEvent(BuiltInEventsMap, "S:04/07", "روز قوه قضائیه")
+    AddMapEvent(BuiltInEventsMap, "S:04/08", "روز مبارزه با سلاح‌های شیمیایی و میکروبی")
+    AddMapEvent(BuiltInEventsMap, "S:04/10", "روز صنعت و معدن")
+    AddMapEvent(BuiltInEventsMap, "S:04/13", "جشن تیرگان")
+    AddMapEvent(BuiltInEventsMap, "S:04/14", "روز قلم")
+    AddMapEvent(BuiltInEventsMap, "S:04/22", "بزرگداشت محمدبن موسی خوارزمی / روز فناوری اطلاعات")
+    AddMapEvent(BuiltInEventsMap, "S:04/25", "روز بهزیستی و تامین اجتماعی")
+
+    AddMapEvent(BuiltInEventsMap, "S:05/06", "روز ترویج آموزش‌های فنی و حرفه‌ای")
+    AddMapEvent(BuiltInEventsMap, "S:05/07", "جشن امردادگان")
+    AddMapEvent(BuiltInEventsMap, "S:05/08", "روز بزرگداشت شیخ شهاب‌الدین سهروردی")
+    AddMapEvent(BuiltInEventsMap, "S:05/10", "جشن چله تابستان")
+    AddMapEvent(BuiltInEventsMap, "S:05/14", "صدور فرمان مشروطیت")
+    AddMapEvent(BuiltInEventsMap, "S:05/17", "روز خبرنگار")
+    AddMapEvent(BuiltInEventsMap, "S:05/30", "روز بزرگداشت علامه مجلسی")
+
+    AddMapEvent(BuiltInEventsMap, "S:06/01", "روز بزرگداشت ابوعلی سینا / روز پزشک")
+    AddMapEvent(BuiltInEventsMap, "S:06/02", "آغاز هفته دولت")
+    AddMapEvent(BuiltInEventsMap, "S:06/04", "روز کارمند / جشن شهریورگان")
+    AddMapEvent(BuiltInEventsMap, "S:06/05", "روز بزرگداشت زکریای رازی / روز داروساز")
+    AddMapEvent(BuiltInEventsMap, "S:06/08", "روز مبارزه با تروریسم")
+    AddMapEvent(BuiltInEventsMap, "S:06/11", "روز صنعت چاپ")
+    AddMapEvent(BuiltInEventsMap, "S:06/13", "روز بزرگداشت ابوریحان بیرونی / روز تعاون")
+    AddMapEvent(BuiltInEventsMap, "S:06/17", "قیام ۱۷ شهریور")
+    AddMapEvent(BuiltInEventsMap, "S:06/21", "روز سینما")
+    AddMapEvent(BuiltInEventsMap, "S:06/27", "روز شعر و ادب فارسی / بزرگداشت استاد شهریار")
+    AddMapEvent(BuiltInEventsMap, "S:06/31", "آغاز هفته دفاع مقدس")
+
+    AddMapEvent(BuiltInEventsMap, "S:07/01", "آغاز سال تحصیلی")
+    AddMapEvent(BuiltInEventsMap, "S:07/07", "روز آتش‌نشانی و ایمنی / بزرگداشت شمس تبریزی")
+    AddMapEvent(BuiltInEventsMap, "S:07/08", "روز بزرگداشت مولوی")
+    AddMapEvent(BuiltInEventsMap, "S:07/13", "روز نیروی انتظامی")
+    AddMapEvent(BuiltInEventsMap, "S:07/14", "روز دامپزشکی")
+    AddMapEvent(BuiltInEventsMap, "S:07/16", "روز ملی کودک / جشن مهرگان")
+    AddMapEvent(BuiltInEventsMap, "S:07/20", "روز بزرگداشت حافظ")
+    AddMapEvent(BuiltInEventsMap, "S:07/24", "روز پیوند اولیا و مربیان")
+    AddMapEvent(BuiltInEventsMap, "S:07/26", "روز تربیت بدنی و ورزش")
+    AddMapEvent(BuiltInEventsMap, "S:07/29", "روز ملی صادرات")
+
+    AddMapEvent(BuiltInEventsMap, "S:08/01", "روز آمار و برنامه‌ریزی")
+    AddMapEvent(BuiltInEventsMap, "S:08/08", "روز نوجوان و بسیج دانش‌آموزی")
+    AddMapEvent(BuiltInEventsMap, "S:08/10", "جشن آبانگان")
+    AddMapEvent(BuiltInEventsMap, "S:08/13", "روز دانش‌آموز / روز ملی مبارزه با استکبار جهانی")
+    AddMapEvent(BuiltInEventsMap, "S:08/14", "روز فرهنگ عمومی")
+    AddMapEvent(BuiltInEventsMap, "S:08/15", "جشن میانه پاییز")
+    AddMapEvent(BuiltInEventsMap, "S:08/18", "روز ملی کیفیت")
+    AddMapEvent(BuiltInEventsMap, "S:08/24", "روز کتاب و کتابخوانی / بزرگداشت علامه طباطبایی")
+
+    AddMapEvent(BuiltInEventsMap, "S:09/01", "آذر جشن")
+    AddMapEvent(BuiltInEventsMap, "S:09/05", "روز بسیج مستضعفان")
+    AddMapEvent(BuiltInEventsMap, "S:09/07", "روز نیروی دریایی")
+    AddMapEvent(BuiltInEventsMap, "S:09/09", "جشن آذرگان")
+    AddMapEvent(BuiltInEventsMap, "S:09/10", "روز مجلس (شهادت آیت‌الله مدرس)")
+    AddMapEvent(BuiltInEventsMap, "S:09/13", "روز بیمه")
+    AddMapEvent(BuiltInEventsMap, "S:09/15", "روز حسابدار")
+    AddMapEvent(BuiltInEventsMap, "S:09/16", "روز دانشجو")
+    AddMapEvent(BuiltInEventsMap, "S:09/25", "روز پژوهش")
+    AddMapEvent(BuiltInEventsMap, "S:09/26", "روز حمل و نقل و رانندگان")
+    AddMapEvent(BuiltInEventsMap, "S:09/27", "روز وحدت حوزه و دانشگاه")
+    AddMapEvent(BuiltInEventsMap, "S:09/27", "روز جهان عاری از خشونت و افراطی‌گری")
+    AddMapEvent(BuiltInEventsMap, "S:09/30", "شب یلدا (جشن چله)")
+
+    AddMapEvent(BuiltInEventsMap, "S:10/05", "روز ایمنی در برابر زلزله")
+    AddMapEvent(BuiltInEventsMap, "S:10/13", "سالروز شهادت سردار قاسم سلیمانی / روز جهانی مقاومت")
+    AddMapEvent(BuiltInEventsMap, "S:10/15", "جشن دی به مهر")
+    AddMapEvent(BuiltInEventsMap, "S:10/20", "سالروز شهادت امیرکبیر")
+
+    AddMapEvent(BuiltInEventsMap, "S:11/10", "جشن سده")
+    AddMapEvent(BuiltInEventsMap, "S:11/12", "بازگشت امام خمینی (ره) به ایران / آغاز دهه فجر")
+    AddMapEvent(BuiltInEventsMap, "S:11/15", "جشن میانه زمستان")
+    AddMapEvent(BuiltInEventsMap, "S:11/19", "روز نیروی هوایی")
+    AddMapEvent(BuiltInEventsMap, "S:11/22", "پیروزی انقلاب اسلامی (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "S:11/29", "جشن سپندارمذگان (روز عشق ایرانی)")
+
+    AddMapEvent(BuiltInEventsMap, "S:12/05", "روز بزرگداشت خواجه نصیرالدین طوسی / روز مهندس")
+    AddMapEvent(BuiltInEventsMap, "S:12/08", "روز امور تربیتی و تربیت اسلامی")
+    AddMapEvent(BuiltInEventsMap, "S:12/14", "روز احسان و نیکوکاری")
+    AddMapEvent(BuiltInEventsMap, "S:12/15", "روز درختکاری")
+    AddMapEvent(BuiltInEventsMap, "S:12/18", "روز بزرگداشت سیدجمال‌الدین اسدآبادی")
+    AddMapEvent(BuiltInEventsMap, "S:12/20", "روز راهیان نور")
+    AddMapEvent(BuiltInEventsMap, "S:12/25", "روز بزرگداشت پروین اعتصامی")
+    AddMapEvent(BuiltInEventsMap, "S:12/29", "روز ملی شدن صنعت نفت (تعطیل)")
+
+    ; --- مناسبت‌های رسمی قمری ---
+    AddMapEvent(BuiltInEventsMap, "Q:01/01", "آغاز سال نو هجری قمری")
+    AddMapEvent(BuiltInEventsMap, "Q:01/09", "تاسوعای حسینی (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:01/10", "عاشورای حسینی (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:01/25", "شهادت امام سجاد (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:02/07", "ولادت امام موسی کاظم (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:02/20", "اربعین حسینی (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:02/28", "رحلت پیامبر اکرم (ص) و شهادت امام حسن (ع) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:02/30", "شهادت امام رضا (ع) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:03/08", "شهادت امام حسن عسکری (ع) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:03/09", "آغاز امامت حضرت ولی‌عصر (عج)")
+    AddMapEvent(BuiltInEventsMap, "Q:03/17", "میلاد پیامبر اکرم (ص) و امام صادق (ع) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:04/08", "ولادت امام حسن عسکری (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:04/10", "وفات حضرت معصومه (س)")
+    AddMapEvent(BuiltInEventsMap, "Q:05/05", "ولادت حضرت زینب (س) و روز پرستار")
+    AddMapEvent(BuiltInEventsMap, "Q:06/03", "شهادت حضرت فاطمه زهرا (س) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:06/20", "ولادت حضرت فاطمه زهرا (س) و روز مادر")
+    AddMapEvent(BuiltInEventsMap, "Q:07/01", "ولادت امام محمد باقر (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:07/03", "شهادت امام علی‌النقی (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:07/10", "ولادت امام محمد تقی (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:07/13", "ولادت حضرت علی (ع) و روز پدر (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:07/15", "وفات حضرت زینب (س)")
+    AddMapEvent(BuiltInEventsMap, "Q:07/25", "شهادت امام موسی کاظم (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:07/27", "عید مبعث پیامبر اکرم (ص) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:08/03", "ولادت امام حسین (ع) و روز پاسدار")
+    AddMapEvent(BuiltInEventsMap, "Q:08/04", "ولادت حضرت ابوالفضل العباس (ع) و روز جانباز")
+    AddMapEvent(BuiltInEventsMap, "Q:08/05", "ولادت امام سجاد (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:08/11", "ولادت حضرت علی‌اکبر (ع) و روز جوان")
+    AddMapEvent(BuiltInEventsMap, "Q:08/15", "نیمه شعبان و ولادت حضرت مهدی (عج) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:09/15", "ولادت امام حسن مجتبی (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:09/18", "شب قدر")
+    AddMapEvent(BuiltInEventsMap, "Q:09/19", "ضربت خوردن حضرت علی (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:09/20", "شب قدر")
+    AddMapEvent(BuiltInEventsMap, "Q:09/21", "شهادت حضرت علی (ع) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:09/22", "شب قدر")
+    AddMapEvent(BuiltInEventsMap, "Q:10/01", "عید سعید فطر (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:10/02", "تعطیلات عید سعید فطر (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:10/25", "شهادت امام جعفر صادق (ع) (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:11/01", "ولادت حضرت معصومه (س) و روز دختر")
+    AddMapEvent(BuiltInEventsMap, "Q:11/11", "ولادت امام رضا (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:11/30", "شهادت امام محمد تقی (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:12/01", "سالروز ازدواج حضرت علی (ع) و حضرت فاطمه (س)")
+    AddMapEvent(BuiltInEventsMap, "Q:12/07", "شهادت امام محمد باقر (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:12/09", "روز عرفه")
+    AddMapEvent(BuiltInEventsMap, "Q:12/10", "عید سعید قربان (تعطیل)")
+    AddMapEvent(BuiltInEventsMap, "Q:12/15", "ولادت امام علی‌النقی (ع)")
+    AddMapEvent(BuiltInEventsMap, "Q:12/18", "عید سعید غدیر خم (تعطیل)")
+
+    ; --- مناسبت‌های جهانی (میلادی) ---
+    AddMapEvent(BuiltInEventsMap, "G:01/01", "آغاز سال نو میلادی")
+    AddMapEvent(BuiltInEventsMap, "G:02/21", "روز جهانی زبان مادری")
+    AddMapEvent(BuiltInEventsMap, "G:03/08", "روز جهانی زنان")
+    AddMapEvent(BuiltInEventsMap, "G:03/21", "روز جهانی جنگل‌ها / روز جهانی شعر")
+    AddMapEvent(BuiltInEventsMap, "G:03/22", "روز جهانی آب")
+    AddMapEvent(BuiltInEventsMap, "G:04/07", "روز جهانی بهداشت")
+    AddMapEvent(BuiltInEventsMap, "G:04/22", "روز جهانی زمین پاک")
+    AddMapEvent(BuiltInEventsMap, "G:05/01", "روز جهانی کارگر")
+    AddMapEvent(BuiltInEventsMap, "G:05/08", "روز جهانی صلیب سرخ و هلال احمر")
+    AddMapEvent(BuiltInEventsMap, "G:06/05", "روز جهانی محیط زیست")
+    AddMapEvent(BuiltInEventsMap, "G:08/12", "روز جهانی جوانان")
+    AddMapEvent(BuiltInEventsMap, "G:09/21", "روز جهانی صلح")
+    AddMapEvent(BuiltInEventsMap, "G:09/27", "روز جهانی گردشگری")
+    AddMapEvent(BuiltInEventsMap, "G:10/01", "روز جهانی سالمندان")
+    AddMapEvent(BuiltInEventsMap, "G:10/05", "روز جهانی معلم")
+    AddMapEvent(BuiltInEventsMap, "G:10/16", "روز جهانی غذا")
+    AddMapEvent(BuiltInEventsMap, "G:11/14", "روز جهانی دیابت")
+    AddMapEvent(BuiltInEventsMap, "G:11/20", "روز جهانی کودک")
+    AddMapEvent(BuiltInEventsMap, "G:12/01", "روز جهانی ایدز")
+    AddMapEvent(BuiltInEventsMap, "G:12/03", "روز جهانی افراد دارای معلولیت")
+    AddMapEvent(BuiltInEventsMap, "G:12/10", "روز جهانی حقوق بشر")
+    AddMapEvent(BuiltInEventsMap, "G:12/18", "روز جهانی مهاجران / روز جهانی زبان عربی")
+    AddMapEvent(BuiltInEventsMap, "G:12/25", "زادروز حضرت عیسی مسیح (ع) / کریسمس")
+
+    ; --- رویدادهای سفارشی کاربر ---
     if FileExist(EventsPath) {
         try {
             content := FileRead(EventsPath, "UTF-8")
@@ -794,40 +1974,63 @@ LoadAllEvents() {
                 desc   := Trim(SubStr(line, eqPos + 1))
                 if (desc != "" && RegExMatch(rawKey, "^([SQG]):(\d{1,2})/(\d{1,2})$", &m)) {
                     normKey := m[1] ":" Format("{:02}/{:02}", Integer(m[2]), Integer(m[3]))
-                    AddEvent(normKey, desc)
+                    AddMapEvent(CustomEventsMap, normKey, desc)
+                    CustomEventsCount += 1
                 }
             }
         }
     }
 }
 
-AddEvent(key, desc) {
-    if !EventsMap.Has(key)
-        EventsMap[key] := []
-    for existing in EventsMap[key] {
-        if (existing = desc)
+AddMapEvent(targetMap, key, desc) {
+    if !targetMap.Has(key)
+        targetMap[key] := []
+    AddUnique(targetMap[key], desc)
+}
+
+AddUnique(arr, val) {
+    for existing in arr {
+        if (existing = val)
             return
     }
-    EventsMap[key].Push(desc)
+    arr.Push(val)
 }
 
 GetDayEvents(shamsi, hijri, gy, gm, gd) {
     list := []
+    curKey := Format("{:04}/{:02}/{:02}", shamsi.year, shamsi.month, shamsi.day)
+
+    if (Config.UseOnlineEvents && OnlineEventsOk && OnlineEventsKey = curKey && OnlineEvents.Length > 0) {
+        for item in OnlineEvents
+            AddUnique(list, item)
+    } else {
+        for k in [
+            "S:" Format("{:02}/{:02}", shamsi.month, shamsi.day),
+            "Q:" Format("{:02}/{:02}", hijri.month,  hijri.day),
+            "G:" Format("{:02}/{:02}", gm,           gd)
+        ] {
+            if BuiltInEventsMap.Has(k) {
+                for item in BuiltInEventsMap[k]
+                    AddUnique(list, item)
+            }
+        }
+    }
+
     for k in [
         "S:" Format("{:02}/{:02}", shamsi.month, shamsi.day),
         "Q:" Format("{:02}/{:02}", hijri.month,  hijri.day),
         "G:" Format("{:02}/{:02}", gm,           gd)
     ] {
-        if EventsMap.Has(k) {
-            for item in EventsMap[k]
-                list.Push(item)
+        if CustomEventsMap.Has(k) {
+            for item in CustomEventsMap[k]
+                AddUnique(list, item)
         }
     }
     return list
 }
 
 ; ============================================================
-;  توابع کمکی
+;  توابع کمکی پنجره، DPI و تم
 ; ============================================================
 ToPersianDigits(val) {
     static en := ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
@@ -845,11 +2048,71 @@ IsLightTheme(valName := "AppsUseLightTheme") {
     return true
 }
 
-ApplyRoundedCorners(hwnd) {
-    try {
-        pref := 2 ; DWMWCP_ROUND (Windows 11)
-        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 33, "Int*", pref, "Int", 4)
+UpdateWindowChrome(g, ctrl) {
+    if !IsObject(g)
+        return
+    bgHex := GetActiveBaseBgHex()
+    try g.BackColor := LTrim(bgHex, "#")
+    if IsObject(ctrl) {
+        try ctrl.DefaultBackgroundColor := ColorToWv2(bgHex, 255)
     }
+    ApplyModernFrame(g.Hwnd)
+}
+
+ApplyModernFrame(hwnd) {
+    if (VerCompare(A_OSVersion, "10.0.22000") >= 0) {
+        try {
+            pref := 2 ; DWMWCP_ROUND
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 33, "Int*", pref, "Int", 4)
+            isDark := (GetActiveScheme() = "dark") ? 1 : 0
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 20, "Int*", isDark, "Int", 4)
+            borderCol := (GetActiveScheme() = "dark") ? ColorToColorRef("#3A3F4B") : ColorToColorRef("#D5DBE5")
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 34, "UInt*", borderCol, "Int", 4)
+        }
+    }
+}
+
+ApplyRoundedRegionIfWin10(hwnd, w, h, r) {
+    if (VerCompare(A_OSVersion, "10.0.22000") < 0) {
+        try {
+            rgn := DllCall("gdi32\CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", w + 1, "Int", h + 1, "Int", r, "Int", r, "Ptr")
+            DllCall("user32\SetWindowRgn", "Ptr", hwnd, "Ptr", rgn, "Int", 1)
+        }
+    }
+}
+
+GetWindowDpi(hwnd) {
+    try {
+        d := DllCall("user32\GetDpiForWindow", "Ptr", hwnd, "UInt")
+        if (d > 0)
+            return d
+    }
+    return A_ScreenDPI
+}
+
+GetMonitorDpi(monIdx) {
+    try {
+        MonitorGet(monIdx, &l, &t, &r, &b)
+        pt := (((t + b) // 2) << 32) | (((l + r) // 2) & 0xFFFFFFFF)
+        hMon := DllCall("user32\MonitorFromPoint", "Int64", pt, "UInt", 2, "Ptr")
+        if (hMon) {
+            dx := 96, dy := 96
+            if (DllCall("shcore\GetDpiForMonitor", "Ptr", hMon, "Int", 0, "UInt*", &dx, "UInt*", &dy, "Int") = 0 && dx > 0)
+                return dx
+        }
+    }
+    return A_ScreenDPI
+}
+
+CenterWindowOnMouseMonitor(hwnd, w, h) {
+    CoordMode("Mouse", "Screen")
+    MouseGetPos(&mx, &my)
+    monIdx := GetMonitorAt(mx, my)
+    MonitorGetWorkArea(monIdx, &wL, &wT, &wR, &wB)
+    px := wL + ((wR - wL - w) // 2)
+    py := wT + ((wB - wT - h) // 2)
+    DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0, "Int", px, "Int", py, "Int", w, "Int", h, "UInt", 0x0014)
+    ApplyRoundedRegionIfWin10(hwnd, w, h, 14)
 }
 
 GetMonitorAt(x, y) {

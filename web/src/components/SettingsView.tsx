@@ -1,0 +1,970 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  FileText,
+  Globe,
+  Monitor,
+  Moon,
+  Palette,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from 'lucide-react';
+import type {
+  AppConfig,
+  AppState,
+  IconStyle,
+  PopupThemeId,
+  SettingsTab,
+} from '../types';
+import { THEME_PRESETS, resolveTheme } from '../themes';
+import { toPersianDigits } from '../utils';
+import { isWebView2, postToHost } from '../bridge';
+import { MiniPopupPreview } from './MiniPopupPreview';
+
+interface SettingsViewProps {
+  state: AppState;
+  initialTab?: SettingsTab;
+  onPreviewConfigChange: (draft: AppConfig) => void;
+  onSaved: (config: AppConfig) => void;
+}
+
+const DELAY_OPTIONS = [
+  { value: 300, label: 'سریع', sub: '۳۰۰ میلی‌ثانیه' },
+  { value: 500, label: 'استاندارد', sub: '۵۰۰ میلی‌ثانیه' },
+  { value: 750, label: 'ملایم', sub: '۷۵۰ میلی‌ثانیه' },
+  { value: 1000, label: 'کند', sub: '۱۰۰۰ میلی‌ثانیه' },
+];
+
+const HIJRI_OFFSETS = [-2, -1, 0, 1, 2];
+
+const ICON_STYLES: Array<{ key: IconStyle; label: string; desc: string }> = [
+  { key: 'badge', label: 'نشان رنگی', desc: 'هماهنگ با رنگ تاکید' },
+  { key: 'auto', label: 'شفاف هوشمند', desc: 'هماهنگ با تسکبار' },
+  { key: 'white', label: 'سفید شفاف', desc: 'مناسب تسکبار تیره' },
+  { key: 'black', label: 'مشکی شفاف', desc: 'مناسب تسکبار روشن' },
+];
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  state,
+  initialTab = 'theme',
+  onPreviewConfigChange,
+  onSaved,
+}) => {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [draft, setDraft] = useState<AppConfig>(state.config);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    setDraft(state.config);
+    setDirty(false);
+  }, [state.config]);
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
+
+  const liveTheme = useMemo(
+    () => resolveTheme(draft, state.windowsTheme),
+    [draft, state.windowsTheme],
+  );
+
+  const updateDraft = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => {
+    setDraft((prev) => {
+      const next = { ...prev, [key]: value };
+      setDirty(true);
+      onPreviewConfigChange(next);
+      return next;
+    });
+  };
+
+  const handleSave = () => {
+    postToHost({ type: 'saveConfig', config: draft });
+    onSaved(draft);
+    setDirty(false);
+  };
+
+  const handleCancel = () => {
+    postToHost({ type: 'closeSettings' });
+  };
+
+  const winSchemeLabel = state.windowsTheme.appsUseLightTheme ? 'روشن' : 'تیره';
+
+  return (
+    <div
+      className={
+        isWebView2
+          ? 'w-screen h-screen box-border'
+          : 'w-[640px] h-[540px] p-2 box-border'
+      }
+      style={{ color: 'var(--text)' }}
+    >
+      <div
+        className={`shamsi-surface shamsi-ambient h-full flex flex-col overflow-hidden ${
+          isWebView2 ? 'rounded-none' : 'rounded-[20px] backdrop-blur-xl'
+        }`}
+        style={isWebView2 ? { boxShadow: 'none', border: 'none' } : undefined}
+      >
+        {/* Custom Frameless Titlebar (Draggable) */}
+        <header
+          onMouseDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            postToHost({ type: 'startDrag' });
+          }}
+          className="relative z-10 px-4 py-3 flex items-center justify-between cursor-move shrink-0"
+          style={{
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-header)',
+            color: 'var(--header-text)',
+          }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-8 h-8 rounded-[10px] flex items-center justify-center text-[15px] font-bold"
+              style={{
+                background: 'var(--accent)',
+                color: 'var(--accent-fg)',
+                boxShadow: '0 4px 12px rgba(var(--accent-rgb), 0.32)',
+              }}
+            >
+              {toPersianDigits(state.calendar.shamsi.day)}
+            </div>
+            <div>
+              <h1 className="text-[13.5px] font-bold leading-tight">
+                تنظیمات تقویم شمسی
+              </h1>
+              <p
+                className="text-[10.5px] opacity-75"
+                style={{ color: 'var(--header-muted)' }}
+              >
+                نسخه {toPersianDigits(state.appVersion)} • مبتنی بر WebView2
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCancel}
+            title="بستن"
+            className="w-8 h-8 rounded-[10px] flex items-center justify-center transition-colors hover:bg-rose-500/15 hover:text-rose-500 cursor-pointer"
+            style={{ color: 'var(--header-muted)' }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </header>
+
+        {/* Tab Bar */}
+        <nav
+          className="relative z-10 px-4 pt-2.5 pb-2 shrink-0 flex items-center gap-1.5"
+          style={{ borderBottom: '1px solid var(--border-subtle)' }}
+        >
+          {[
+            { id: 'theme' as SettingsTab, label: 'ظاهر و تم', icon: Palette },
+            {
+              id: 'display' as SettingsTab,
+              label: 'نمایش و تقویم',
+              icon: SlidersHorizontal,
+            },
+            { id: 'system' as SettingsTab, label: 'رویدادها و سیستم', icon: Monitor },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-[12px] font-semibold transition-all cursor-pointer"
+                style={{
+                  background: active ? 'var(--accent-soft)' : 'transparent',
+                  color: active ? 'var(--accent-text)' : 'var(--text-muted)',
+                  border: active
+                    ? '1px solid var(--accent-ring)'
+                    : '1px solid transparent',
+                }}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Main Content */}
+        <main className="relative z-10 flex-1 overflow-y-auto shamsi-scroll px-4 py-3.5">
+          {tab === 'theme' && (
+            <div className="grid grid-cols-[1fr_210px] gap-4 items-start animate-fade-slide">
+              {/* Left Column: Controls */}
+              <div className="space-y-3.5">
+                {/* Windows Theme Sync Card */}
+                <section
+                  className="p-3 rounded-[14px] space-y-2.5"
+                  style={{
+                    background: 'var(--tile-bg)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="w-7 h-7 rounded-[9px] flex items-center justify-center"
+                        style={{
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent-text)',
+                        }}
+                      >
+                        <Monitor className="w-3.5 h-3.5" />
+                      </div>
+                      <div>
+                        <div className="text-[12px] font-bold">
+                          هماهنگی با تم ویندوز
+                        </div>
+                        <div
+                          className="text-[10.5px] flex items-center gap-1.5"
+                          style={{ color: 'var(--text-subtle)' }}
+                        >
+                          <span>حالت فعلی: {winSchemeLabel}</span>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1">
+                            رنگ تاکید:
+                            <span
+                              className="w-2.5 h-2.5 rounded-full inline-block border border-white/40"
+                              style={{ background: state.windowsTheme.accentColor }}
+                            />
+                            <span className="ltr-num text-[10px]">
+                              {state.windowsTheme.accentColor.toUpperCase()}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    <MiniToggleCard
+                      label="پیروی از حالت روشن/تیره"
+                      sub={`ویندوز: ${winSchemeLabel}`}
+                      checked={draft.SyncWinScheme === 1}
+                      onToggle={() =>
+                        updateDraft(
+                          'SyncWinScheme',
+                          draft.SyncWinScheme === 1 ? 0 : 1,
+                        )
+                      }
+                    />
+                    <MiniToggleCard
+                      label="پیروی از رنگ تاکید"
+                      sub="DWM Accent Color"
+                      checked={draft.SyncWinAccent === 1}
+                      swatch={state.windowsTheme.accentColor}
+                      onToggle={() =>
+                        updateDraft(
+                          'SyncWinAccent',
+                          draft.SyncWinAccent === 1 ? 0 : 1,
+                        )
+                      }
+                    />
+                  </div>
+
+                  {/* Manual Light/Dark selector when scheme sync is off */}
+                  {draft.SyncWinScheme === 0 && (
+                    <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        حالت رنگ دلخواه:
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[
+                          { id: 'dark' as const, label: 'تیره', icon: Moon },
+                          { id: 'light' as const, label: 'روشن', icon: Sun },
+                        ].map((m) => {
+                          const Icon = m.icon;
+                          const active = draft.ColorScheme === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => updateDraft('ColorScheme', m.id)}
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors"
+                              style={{
+                                background: active
+                                  ? 'var(--accent-soft)'
+                                  : 'transparent',
+                                color: active
+                                  ? 'var(--accent-text)'
+                                  : 'var(--text-muted)',
+                                border: active
+                                  ? '1px solid var(--accent-ring)'
+                                  : '1px solid var(--border-subtle)',
+                              }}
+                            >
+                              <Icon className="w-3 h-3" />
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Popup Theme Gallery */}
+                <section>
+                  <div className="flex items-center justify-between mb-2">
+                    <h2 className="text-[12px] font-bold">تم پاپ‌آپ</h2>
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-subtle)' }}
+                    >
+                      {THEME_PRESETS.find((t) => t.id === draft.PopupTheme)?.name}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {THEME_PRESETS.map((preset) => {
+                      const active = draft.PopupTheme === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            updateDraft('PopupTheme', preset.id as PopupThemeId)
+                          }
+                          className="flex items-center gap-2.5 p-2 rounded-[11px] text-right transition-all cursor-pointer"
+                          style={{
+                            background: active
+                              ? 'var(--accent-soft)'
+                              : 'var(--tile-bg)',
+                            border: active
+                              ? '1px solid var(--accent-ring)'
+                              : '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          <div
+                            className="w-7 h-7 rounded-[8px] shrink-0 flex items-center justify-center shadow-sm"
+                            style={{
+                              background: `linear-gradient(135deg, ${preset.swatchGradient[0]}, ${preset.swatchGradient[1]})`,
+                            }}
+                          >
+                            {active && (
+                              <Check className="w-3.5 h-3.5 text-white drop-shadow" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-semibold truncate">
+                              {preset.name}
+                            </div>
+                            <div
+                              className="text-[9.5px] truncate"
+                              style={{ color: 'var(--text-subtle)' }}
+                            >
+                              {preset.subtitle}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Tray Icon Style */}
+                <section>
+                  <h2 className="text-[12px] font-bold mb-2">
+                    ظاهر آیکون سینی سیستم (Tray)
+                  </h2>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {ICON_STYLES.map((st) => {
+                      const active = draft.IconStyle === st.key;
+                      return (
+                        <button
+                          key={st.key}
+                          type="button"
+                          onClick={() => updateDraft('IconStyle', st.key)}
+                          className="flex flex-col items-center gap-1.5 py-2 px-1.5 rounded-[11px] transition-all cursor-pointer"
+                          style={{
+                            background: active
+                              ? 'var(--accent-soft)'
+                              : 'var(--tile-bg)',
+                            border: active
+                              ? '1px solid var(--accent-ring)'
+                              : '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          <div
+                            className="w-7 h-7 rounded-[7px] flex items-center justify-center text-[13px] font-bold"
+                            style={{
+                              background:
+                                st.key === 'badge'
+                                  ? liveTheme.accent
+                                  : st.key === 'white'
+                                    ? '#1F2937'
+                                    : st.key === 'black'
+                                      ? '#E5E7EB'
+                                      : state.windowsTheme.systemUsesLightTheme
+                                        ? '#E5E7EB'
+                                        : '#1F2937',
+                              color:
+                                st.key === 'badge'
+                                  ? liveTheme.accentFg
+                                  : st.key === 'white'
+                                    ? '#FFFFFF'
+                                    : st.key === 'black'
+                                      ? '#111827'
+                                      : state.windowsTheme.systemUsesLightTheme
+                                        ? '#111827'
+                                        : '#FFFFFF',
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            {toPersianDigits(state.calendar.shamsi.day)}
+                          </div>
+                          <span className="text-[10.5px] font-semibold">
+                            {st.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+
+              {/* Right Column: Live Preview */}
+              <div className="sticky top-0 space-y-2">
+                <div
+                  className="text-[11px] font-semibold px-1"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  پیش‌نمایش زنده
+                </div>
+                <MiniPopupPreview
+                  theme={liveTheme}
+                  calendar={state.calendar}
+                  prayer={state.prayer}
+                />
+                <div
+                  className="text-[10px] leading-relaxed px-2.5 py-2 rounded-[10px]"
+                  style={{
+                    background: 'var(--tile-bg)',
+                    border: '1px solid var(--border-subtle)',
+                    color: 'var(--text-subtle)',
+                  }}
+                >
+                  با تغییر تم یا رنگ تاکید ویندوز، ظاهر پاپ‌آپ و نشان آیکون تری
+                  بلافاصله هماهنگ می‌شوند.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'display' && (
+            <div className="space-y-3.5 animate-fade-slide">
+              {/* Visibility Toggles */}
+              <section
+                className="p-3 rounded-[14px] space-y-2"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <h2 className="text-[12px] font-bold mb-1">
+                  موارد قابل نمایش در پاپ‌آپ
+                </h2>
+                <ToggleRow
+                  label="رویدادهای روز"
+                  desc="نمایش مناسبت‌های رسمی، جهانی و سفارشی"
+                  checked={draft.ShowEvents === 1}
+                  onToggle={() =>
+                    updateDraft('ShowEvents', draft.ShowEvents === 1 ? 0 : 1)
+                  }
+                />
+                <ToggleRow
+                  label="اوقات شرعی"
+                  desc="محاسبه دقیق آفلاین به روش مؤسسه ژئوفیزیک تهران"
+                  checked={draft.ShowPrayer === 1}
+                  onToggle={() =>
+                    updateDraft('ShowPrayer', draft.ShowPrayer === 1 ? 0 : 1)
+                  }
+                />
+                <ToggleRow
+                  label="تاریخ هجری قمری"
+                  desc="نمایش تاریخ قمری در کنار تاریخ شمسی"
+                  checked={draft.ShowHijri === 1}
+                  onToggle={() =>
+                    updateDraft('ShowHijri', draft.ShowHijri === 1 ? 0 : 1)
+                  }
+                />
+                <ToggleRow
+                  label="تاریخ میلادی"
+                  desc="نمایش تاریخ میلادی (انگلیسی)"
+                  checked={draft.ShowGregorian === 1}
+                  onToggle={() =>
+                    updateDraft(
+                      'ShowGregorian',
+                      draft.ShowGregorian === 1 ? 0 : 1,
+                    )
+                  }
+                />
+              </section>
+
+              {/* City & Hijri Offset */}
+              <div className="grid grid-cols-2 gap-3">
+                <section
+                  className="p-3 rounded-[14px]"
+                  style={{
+                    background: 'var(--tile-bg)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <label className="text-[12px] font-bold block mb-2">
+                    شهر اوقات شرعی
+                  </label>
+                  <select
+                    value={draft.CityIndex}
+                    onChange={(e) =>
+                      updateDraft('CityIndex', Number(e.target.value))
+                    }
+                    className="w-full px-3 py-2 rounded-[10px] text-[12px] font-medium outline-none cursor-pointer"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {state.cities.map((c) => (
+                      <option
+                        key={c.index}
+                        value={c.index}
+                        style={{
+                          background:
+                            liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                          color:
+                            liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                        }}
+                      >
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </section>
+
+                <section
+                  className="p-3 rounded-[14px]"
+                  style={{
+                    background: 'var(--tile-bg)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <label className="text-[12px] font-bold block mb-2">
+                    تنظیم دستی تاریخ قمری
+                  </label>
+                  <div className="grid grid-cols-5 gap-1">
+                    {HIJRI_OFFSETS.map((off) => {
+                      const active = draft.HijriOffset === off;
+                      const label =
+                        off > 0
+                          ? `+${toPersianDigits(off)}`
+                          : toPersianDigits(off);
+                      return (
+                        <button
+                          key={off}
+                          type="button"
+                          onClick={() => updateDraft('HijriOffset', off)}
+                          className="py-2 rounded-[9px] text-[11.5px] font-bold transition-all cursor-pointer ltr-num"
+                          style={{
+                            background: active
+                              ? 'var(--accent)'
+                              : 'var(--bg-elevated)',
+                            color: active ? 'var(--accent-fg)' : 'var(--text)',
+                            border: active
+                              ? '1px solid transparent'
+                              : '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+
+              {/* Hover Delay */}
+              <section
+                className="p-3 rounded-[14px]"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="text-[12px] font-bold">
+                    تاخیر باز شدن پاپ‌آپ هنگام هاور
+                  </h2>
+                  <span
+                    className="text-[11px]"
+                    style={{ color: 'var(--accent-text)' }}
+                  >
+                    {toPersianDigits(draft.HoverDelayMs)} میلی‌ثانیه
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {DELAY_OPTIONS.map((opt) => {
+                    const active = Math.abs(draft.HoverDelayMs - opt.value) <= 125;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => updateDraft('HoverDelayMs', opt.value)}
+                        className="py-2 px-2 rounded-[10px] text-center transition-all cursor-pointer"
+                        style={{
+                          background: active
+                            ? 'var(--accent-soft)'
+                            : 'var(--bg-elevated)',
+                          border: active
+                            ? '1px solid var(--accent-ring)'
+                            : '1px solid var(--border-subtle)',
+                          color: active ? 'var(--accent-text)' : 'var(--text)',
+                        }}
+                      >
+                        <div className="text-[11.5px] font-bold">
+                          {opt.label}
+                        </div>
+                        <div
+                          className="text-[10px] opacity-75"
+                          style={{ color: 'var(--text-subtle)' }}
+                        >
+                          {opt.sub}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === 'system' && (
+            <div className="space-y-3.5 animate-fade-slide">
+              {/* Online Events Card */}
+              <section
+                className="p-3 rounded-[14px] space-y-3"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Globe
+                      className="w-4 h-4"
+                      style={{ color: 'var(--accent-text)' }}
+                    />
+                    <h2 className="text-[12px] font-bold">رویدادهای آنلاین</h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => postToHost({ type: 'refreshEvents' })}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent-text)',
+                      border: '1px solid var(--accent-ring)',
+                    }}
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${
+                        state.onlineStatus.fetching ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>بروزرسانی اکنون</span>
+                  </button>
+                </div>
+
+                <ToggleRow
+                  label="دریافت آنلاین رویدادهای رسمی"
+                  desc="با کش خودکار روزانه در events_cache.ini"
+                  checked={draft.UseOnlineEvents === 1}
+                  onToggle={() =>
+                    updateDraft(
+                      'UseOnlineEvents',
+                      draft.UseOnlineEvents === 1 ? 0 : 1,
+                    )
+                  }
+                />
+
+                <div>
+                  <label
+                    className="text-[11px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    آدرس API رویدادها:
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.EventsApiUrl}
+                    onChange={(e) => updateDraft('EventsApiUrl', e.target.value)}
+                    className="w-full px-3 py-2 rounded-[10px] text-[11.5px] ltr-num outline-none"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                    }}
+                    placeholder="https://holidayapi.ir/jalali/{y}/{m}/{d}"
+                  />
+                </div>
+              </section>
+
+              {/* Custom events.txt */}
+              <section
+                className="p-3 rounded-[14px] flex items-center justify-between gap-3"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent-text)',
+                    }}
+                  >
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-bold">
+                      رویدادهای سفارشی (events.txt)
+                    </div>
+                    <div
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-subtle)' }}
+                    >
+                      {toPersianDigits(state.customEventsCount)} رویداد شخصی
+                      بارگذاری شده است
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => postToHost({ type: 'openEventsFile' })}
+                  className="px-3 py-1.5 rounded-[9px] text-[11.5px] font-semibold shrink-0 cursor-pointer"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  ویرایش فایل
+                </button>
+              </section>
+
+              {/* Startup & App Controls */}
+              <section
+                className="p-3 rounded-[14px] space-y-2.5"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <ToggleRow
+                  label="شروع خودکار با ویندوز"
+                  desc="اجرای خودکار تقویم شمسی هنگام ورود به ویندوز"
+                  checked={state.startupEnabled}
+                  onToggle={() =>
+                    postToHost({
+                      type: 'toggleStartup',
+                      enabled: !state.startupEnabled,
+                    })
+                  }
+                />
+
+                <div
+                  className="flex items-center gap-2 pt-2"
+                  style={{ borderTop: '1px solid var(--border-subtle)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => postToHost({ type: 'reloadApp' })}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[11.5px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>راه‌اندازی مجدد</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => postToHost({ type: 'quitApp' })}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[11.5px] font-semibold cursor-pointer transition-colors hover:bg-rose-500/20"
+                    style={{
+                      background: 'var(--holiday-soft)',
+                      color: 'var(--holiday)',
+                      border: '1px solid var(--holiday-border)',
+                    }}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>خروج کامل</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+        </main>
+
+        {/* Footer Action Bar */}
+        <footer
+          className="relative z-10 px-4 py-2.5 flex items-center justify-between shrink-0"
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-header)',
+          }}
+        >
+          <span
+            className="text-[11px] font-medium"
+            style={{ color: dirty ? 'var(--accent-text)' : 'var(--text-subtle)' }}
+          >
+            {dirty
+              ? 'تغییرات ذخیره‌نشده دارید'
+              : 'همه تنظیمات همگام است'}
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="px-4 py-1.5 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors"
+              style={{
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border)',
+                color: 'var(--text)',
+              }}
+            >
+              انصراف
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-[10px] text-[12px] font-bold cursor-pointer transition-transform active:scale-95"
+              style={{
+                background: 'var(--accent)',
+                color: 'var(--accent-fg)',
+                boxShadow: '0 4px 14px rgba(var(--accent-rgb), 0.35)',
+              }}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>ذخیره و اعمال</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+};
+
+/* ---------- Small UI Helpers ---------- */
+
+const ToggleSwitch: React.FC<{ checked: boolean; onToggle: () => void }> = ({
+  checked,
+  onToggle,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    onClick={onToggle}
+    className="toggle-track relative w-9 h-5 rounded-full shrink-0 cursor-pointer p-0.5 flex items-center"
+    style={{
+      background: checked ? 'var(--accent)' : 'var(--bg-elevated)',
+      border: checked ? '1px solid var(--accent)' : '1px solid var(--border)',
+    }}
+  >
+    <span
+      className="toggle-thumb block w-3.5 h-3.5 rounded-full shadow-sm"
+      style={{
+        background: checked ? 'var(--accent-fg)' : 'var(--text-muted)',
+        transform: checked ? 'translateX(-16px)' : 'translateX(0)',
+      }}
+    />
+  </button>
+);
+
+const ToggleRow: React.FC<{
+  label: string;
+  desc?: string;
+  checked: boolean;
+  onToggle: () => void;
+}> = ({ label, desc, checked, onToggle }) => (
+  <div
+    onClick={onToggle}
+    className="flex items-center justify-between gap-3 py-1 cursor-pointer group"
+  >
+    <div className="min-w-0">
+      <div className="text-[12px] font-semibold group-hover:opacity-90">
+        {label}
+      </div>
+      {desc && (
+        <div
+          className="text-[10.5px] truncate"
+          style={{ color: 'var(--text-subtle)' }}
+        >
+          {desc}
+        </div>
+      )}
+    </div>
+    <ToggleSwitch checked={checked} onToggle={onToggle} />
+  </div>
+);
+
+const MiniToggleCard: React.FC<{
+  label: string;
+  sub: string;
+  checked: boolean;
+  swatch?: string;
+  onToggle: () => void;
+}> = ({ label, sub, checked, swatch, onToggle }) => (
+  <div
+    onClick={onToggle}
+    className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] cursor-pointer transition-all"
+    style={{
+      background: checked ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+      border: checked
+        ? '1px solid var(--accent-ring)'
+        : '1px solid var(--border-subtle)',
+    }}
+  >
+    <div className="min-w-0">
+      <div className="text-[11px] font-bold flex items-center gap-1.5 truncate">
+        {swatch && (
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
+            style={{ background: swatch }}
+          />
+        )}
+        <span className="truncate">{label}</span>
+      </div>
+      <div
+        className="text-[9.5px] truncate"
+        style={{ color: 'var(--text-subtle)' }}
+      >
+        {sub}
+      </div>
+    </div>
+    <span
+      className="w-4 h-4 rounded-full shrink-0 flex items-center justify-center"
+      style={{
+        background: checked ? 'var(--accent)' : 'transparent',
+        border: checked ? 'none' : '1px solid var(--border)',
+        color: 'var(--accent-fg)',
+      }}
+    >
+      {checked && <Check className="w-2.5 h-2.5" />}
+    </span>
+  </div>
+);

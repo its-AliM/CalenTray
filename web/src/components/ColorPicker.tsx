@@ -216,11 +216,8 @@ export const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange }
           type="button"
           onClick={() => setOpen((v) => !v)}
           title="انتخاب رنگ"
-          className="relative w-7 h-6 rounded-[7px] overflow-hidden shrink-0 cursor-pointer box-border"
-          style={{
-            ...CHECKER_BG,
-            border: '1px solid rgba(148, 163, 184, 0.55)',
-          }}
+          className="relative w-9 h-[18px] rounded-[5px] overflow-hidden shrink-0 cursor-pointer border-0 p-0"
+          style={CHECKER_BG}
         >
           <span
             className="absolute inset-0 block"
@@ -379,12 +376,11 @@ export const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange }
                       setText(sw.toUpperCase());
                       onChange(sw.toUpperCase());
                     }}
-                    className="relative h-5 rounded-[6px] overflow-hidden cursor-pointer flex items-center justify-center box-border"
+                    className="relative h-5 rounded-[5px] overflow-hidden cursor-pointer flex items-center justify-center border-0 p-0"
                     style={{
                       ...CHECKER_BG,
-                      border: active
-                        ? '1.5px solid var(--accent-text)'
-                        : '1px solid rgba(148, 163, 184, 0.45)',
+                      outline: active ? '2px solid var(--accent-text)' : 'none',
+                      outlineOffset: active ? '1px' : undefined,
                     }}
                   >
                     <span

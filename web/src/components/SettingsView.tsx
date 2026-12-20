@@ -43,6 +43,7 @@ import { THEME_PRESETS, resolveTheme } from '../themes';
 import { formatDigits, toPersianDigits } from '../utils';
 import { isWebView2, postToHost } from '../bridge';
 import { ColorField } from './ColorPicker';
+import { OpticalNum } from './OpticalNum';
 
 interface SettingsViewProps {
   state: AppState;
@@ -68,9 +69,9 @@ const ICON_STYLES: Array<{ key: IconStyle; label: string; desc: string }> = [
   { key: 'custom', label: 'سفارشی', desc: 'تنظیم دستی کامل' },
 ];
 
-const DIGIT_OPTIONS: Array<{ key: IconDigits; label: string; sample: string }> = [
-  { key: 'fa', label: 'فارسی / عربی', sample: '۲۸' },
-  { key: 'en', label: 'انگلیسی', sample: '28' },
+const DIGIT_OPTIONS: Array<{ key: IconDigits; label: string }> = [
+  { key: 'fa', label: 'فارسی / عربی' },
+  { key: 'en', label: 'انگلیسی' },
 ];
 
 const BG_SHAPE_OPTIONS: Array<{ key: IconBgShape; label: string }> = [
@@ -80,16 +81,14 @@ const BG_SHAPE_OPTIONS: Array<{ key: IconBgShape; label: string }> = [
 ];
 
 const FONT_WEIGHT_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 300, label: 'نازک (300)' },
-  { value: 400, label: 'معمولی (400)' },
-  { value: 500, label: 'متوسط (500)' },
-  { value: 600, label: 'نیمه‌ضخیم (600)' },
-  { value: 700, label: 'ضخیم (700)' },
-  { value: 800, label: 'خیلی ضخیم (800)' },
-  { value: 900, label: 'سنگین (900)' },
+  { value: 300, label: 'نازک' },
+  { value: 400, label: 'معمولی' },
+  { value: 500, label: 'متوسط' },
+  { value: 600, label: 'نیمه‌ضخیم' },
+  { value: 700, label: 'ضخیم' },
+  { value: 800, label: 'خیلی ضخیم' },
+  { value: 900, label: 'سنگین' },
 ];
-
-const TEXT_SIZE_OPTIONS: number[] = [50, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 
 const ICON_FONTS: IconFont[] = ['Segoe UI', 'Tahoma', 'Arial', 'Vazirmatn'];
 
@@ -227,8 +226,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const winSchemeLabel = state.windowsTheme.appsUseLightTheme ? 'روشن' : 'تیره';
   const themeLocked = draft.SyncWinAccent === 1;
   const formattedDay = formatDigits(state.calendar.shamsi.day, draft.IconDigits);
-  const todayFa = toPersianDigits(state.calendar.shamsi.day);
-  const todayEn = String(state.calendar.shamsi.day);
   const customIconDisplay = draft.IconCustomText.trim() || formattedDay;
   const activeThemeLabel = themeLocked
     ? 'قفل (رنگ اصلی سیستم فعال است)'
@@ -273,17 +270,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 boxShadow: '0 4px 12px rgba(var(--accent-rgb), 0.32)',
               }}
             >
-              {toPersianDigits(state.calendar.shamsi.day)}
+              <OpticalNum>
+                {toPersianDigits(state.calendar.shamsi.day)}
+              </OpticalNum>
             </div>
             <div>
               <h1 className="text-[13.5px] font-bold leading-tight">
-                تنظیمات تقویم شمسی
+                تنظیمات CalenTray
               </h1>
               <p
                 className="text-[10.5px] opacity-75"
                 style={{ color: 'var(--header-muted)' }}
               >
-                نسخه {toPersianDigits(state.appVersion)} • مبتنی بر WebView2
+                نسخه {toPersianDigits(state.appVersion)} بتا
               </p>
             </div>
           </div>
@@ -417,7 +416,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className="text-[11px] font-medium"
                       style={{ color: 'var(--text-muted)' }}
                     >
-                      حالت رنگ دلخواه:
+                      حالت نمایش:
                     </span>
                     <div className="flex items-center gap-1">
                       {[
@@ -662,9 +661,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               fontSize: `${Math.max(8, Math.round(13 * (draft.IconTextScale / 100)))}px`,
                             }}
                           >
-                            <span className="leading-none truncate max-w-full px-0.5">
+                            <OpticalNum
+                              className="truncate max-w-full px-0.5"
+                              measureKey={`${draft.IconFont}|${draft.IconFontWeight}|${draft.IconTextScale}`}
+                            >
                               {customIconDisplay}
-                            </span>
+                            </OpticalNum>
                           </div>
                         ) : (
                           <div
@@ -693,7 +695,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               border: '1px solid var(--border)',
                             }}
                           >
-                            {formattedDay}
+                            <OpticalNum>{formattedDay}</OpticalNum>
                           </div>
                         )}
                         <span className="text-[10.5px] font-semibold whitespace-nowrap">
@@ -739,7 +741,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               : '1px solid var(--border-subtle)',
                           }}
                         >
-                          {opt.label} ({opt.key === 'en' ? todayEn : todayFa})
+                          {opt.label}
                         </button>
                       );
                     })}
@@ -1626,7 +1628,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         fontSize: `${Math.max(9, Math.round(18 * (draft.IconTextScale / 100)))}px`,
                       }}
                     >
-                      <span className="leading-none">{customIconDisplay}</span>
+                      <OpticalNum
+                        measureKey={`${draft.IconFont}|${draft.IconFontWeight}|${draft.IconTextScale}`}
+                      >
+                        {customIconDisplay}
+                      </OpticalNum>
                     </div>
                   </div>
                 ))}
@@ -1688,7 +1694,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               : '1px solid var(--border-subtle)',
                           }}
                         >
-                          {opt.label} ({opt.key === 'en' ? todayEn : todayFa})
+                          {opt.label}
                         </button>
                       );
                     })}
@@ -1696,8 +1702,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Font, Weight, Size */}
-              <div className="grid grid-cols-3 gap-2.5 items-end">
+              {/* Font (50%), Weight (25%), Size (25%) */}
+              <div className="grid grid-cols-[2fr_1fr_1fr] gap-2.5 items-end">
                 <div>
                   <label
                     className="text-[10.5px] font-semibold block mb-1"
@@ -1710,7 +1716,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       updateDraft('IconFont', e.target.value as IconFont)
                     }
-                    className="w-full px-2 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                    className="w-full h-[34px] px-2 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
                     style={{
                       background: 'var(--bg-elevated)',
                       color: 'var(--text)',
@@ -1746,7 +1752,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       updateDraft('IconFontWeight', Number(e.target.value))
                     }
-                    className="w-full px-2 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                    className="w-full h-[34px] px-2 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
                     style={{
                       background: 'var(--bg-elevated)',
                       color: 'var(--text)',
@@ -1777,33 +1783,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     اندازه متن
                   </label>
-                  <select
-                    value={draft.IconTextScale}
-                    onChange={(e) =>
-                      updateDraft('IconTextScale', Number(e.target.value))
-                    }
-                    className="w-full px-2 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                  <div
+                    className="h-[34px] flex items-center gap-1 px-2 rounded-[9px]"
                     style={{
                       background: 'var(--bg-elevated)',
-                      color: 'var(--text)',
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {TEXT_SIZE_OPTIONS.map((sz) => (
-                      <option
-                        key={sz}
-                        value={sz}
-                        style={{
-                          background:
-                            liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
-                          color:
-                            liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
-                        }}
-                      >
-                        {toPersianDigits(sz)}%
-                      </option>
-                    ))}
-                  </select>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={50}
+                      max={100}
+                      step={1}
+                      value={draft.IconTextScale}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (!Number.isNaN(raw)) {
+                          updateDraft('IconTextScale', Math.max(50, Math.min(100, Math.round(raw))));
+                        }
+                      }}
+                      className="w-full bg-transparent text-[11.5px] font-medium outline-none ltr-num"
+                      style={{ color: 'var(--text)' }}
+                    />
+                    <span
+                      className="text-[10.5px] shrink-0"
+                      style={{ color: 'var(--text-subtle)' }}
+                    >
+                      %
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -1861,31 +1870,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     />
                     {draft.IconBgShape === 'square' && (
                       <div>
-                        <div className="flex items-center justify-between mb-1">
+                        <label
+                          className="text-[10.5px] font-semibold block mb-1"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          گردی گوشه
+                        </label>
+                        <div
+                          className="h-[34px] flex items-center gap-1.5 px-2.5 rounded-[9px]"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border)',
+                          }}
+                        >
+                          <input
+                            type="number"
+                            dir="ltr"
+                            min={0}
+                            max={50}
+                            step={1}
+                            value={draft.IconBgRadius}
+                            onChange={(e) => {
+                              const raw = Number(e.target.value);
+                              if (!Number.isNaN(raw)) {
+                                updateDraft('IconBgRadius', Math.max(0, Math.min(50, Math.round(raw))));
+                              }
+                            }}
+                            className="w-full bg-transparent text-[11.5px] font-medium outline-none ltr-num"
+                            style={{ color: 'var(--text)' }}
+                          />
                           <span
-                            className="text-[10.5px] font-semibold"
-                            style={{ color: 'var(--text-muted)' }}
+                            className="text-[10.5px] shrink-0"
+                            style={{ color: 'var(--text-subtle)' }}
                           >
-                            گردی گوشه
-                          </span>
-                          <span
-                            className="text-[10px] ltr-num font-bold"
-                            style={{ color: 'var(--accent-text)' }}
-                          >
-                            {draft.IconBgRadius}%
+                            %
                           </span>
                         </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={50}
-                          step={1}
-                          value={draft.IconBgRadius}
-                          onChange={(e) =>
-                            updateDraft('IconBgRadius', Number(e.target.value))
-                          }
-                          className="w-full accent-[var(--accent)] cursor-pointer"
-                        />
                       </div>
                     )}
                   </div>

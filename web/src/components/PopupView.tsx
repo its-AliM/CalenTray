@@ -48,6 +48,7 @@ import {
 } from '../calendar';
 import { getActiveDataset, resolveEventsForDate } from '../events';
 import { isWebView2, postToHost } from '../bridge';
+import { OpticalNum } from './OpticalNum';
 
 interface PopupViewProps {
   state: AppState;
@@ -659,9 +660,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                     border,
                   }}
                 >
-                  <span className="leading-none">
-                    {toPersianDigits(cell.shamsi.day)}
-                  </span>
+                  <OpticalNum>{toPersianDigits(cell.shamsi.day)}</OpticalNum>
                   {cell.hasEvent && (
                     <span
                       className="w-1 h-1 rounded-full mt-[2px]"
@@ -720,7 +719,9 @@ export const PopupView: React.FC<PopupViewProps> = ({
                     color: 'var(--accent-text)',
                   }}
                 >
-                  {toPersianDigits(selectedInfo.shamsi.day)}
+                  <OpticalNum>
+                    {toPersianDigits(selectedInfo.shamsi.day)}
+                  </OpticalNum>
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">

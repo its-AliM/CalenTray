@@ -461,7 +461,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                       disabled={locked}
                       title={
                         locked
-                          ? 'برای تغییر تم پاپ‌آپ، «رنگ ویندوز» را خاموش کنید'
+                          ? 'برای تغییر تم پاپ‌آپ، «رنگ سیستم» را خاموش کنید'
                           : preset.name
                       }
                       onClick={() => handleSelectTheme(preset.id)}
@@ -487,7 +487,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
 
               {config.SyncWinAccent === 1 && (
                 <div className="text-[9.5px] opacity-75 mb-2 text-center">
-                  تم پاپ‌آپ هنگام فعال بودن «رنگ ویندوز» قفل است.
+                  تم پاپ‌آپ هنگام فعال بودن «رنگ سیستم» قفل است.
                 </div>
               )}
 
@@ -524,7 +524,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                   }}
                 >
                   <Monitor className="w-3 h-3" />
-                  <span>حالت ویندوز</span>
+                  <span>حالت سیستم</span>
                 </button>
 
                 <button
@@ -562,7 +562,7 @@ export const PopupView: React.FC<PopupViewProps> = ({
                     className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/50"
                     style={{ background: windowsTheme.accentColor }}
                   />
-                  <span>رنگ ویندوز</span>
+                  <span>رنگ سیستم</span>
                 </button>
 
                 {config.SyncWinScheme === 0 && (

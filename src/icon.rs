@@ -1,6 +1,7 @@
 //! In-memory GDI+ auto-fit vector tray icon renderer (zero temp files on disk).
 
 use std::ptr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Graphics::GdiPlus::{
@@ -22,6 +23,38 @@ use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, HICON, SM_CXSMIC
 use crate::calendar::to_persian_digits;
 use crate::config::AppConfig;
 use crate::theme::{parse_hex_rgb, parse_hex_rgba};
+
+static GDIPLUS_TOKEN: AtomicUsize = AtomicUsize::new(0);
+
+fn ensure_gdiplus() -> bool {
+    if GDIPLUS_TOKEN.load(Ordering::Acquire) != 0 {
+        return true;
+    }
+    unsafe {
+        let input = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            DebugEventCallback: 0,
+            SuppressBackgroundThread: false.into(),
+            SuppressExternalCodecs: false.into(),
+        };
+        let mut token: usize = 0;
+        if GdiplusStartup(&mut token, &input, ptr::null_mut()) == Status(0) && token != 0 {
+            GDIPLUS_TOKEN.store(token, Ordering::Release);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+pub fn shutdown_gdiplus() {
+    let token = GDIPLUS_TOKEN.swap(0, Ordering::AcqRel);
+    if token != 0 {
+        unsafe {
+            GdiplusShutdown(token);
+        }
+    }
+}
 
 const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
 
@@ -155,26 +188,15 @@ pub fn render_day_hicon(
 
     let utf16_text: Vec<u16> = params.text.encode_utf16().chain(std::iter::once(0)).collect();
 
+    if !ensure_gdiplus() {
+        return None;
+    }
+
     // Render at double native taskbar icon size (minimum 48) for super sharp anti-aliasing.
     let sm = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
     let size = (sm * 2).clamp(48, 96);
 
-    unsafe {
-        let input = GdiplusStartupInput {
-            GdiplusVersion: 1,
-            DebugEventCallback: 0,
-            SuppressBackgroundThread: false.into(),
-            SuppressExternalCodecs: false.into(),
-        };
-        let mut token: usize = 0;
-        if GdiplusStartup(&mut token, &input, ptr::null_mut()) != Status(0) {
-            return None;
-        }
-
-        let hicon = build_icon_bitmap(size, &utf16_text, &params);
-        GdiplusShutdown(token);
-        hicon
-    }
+    unsafe { build_icon_bitmap(size, &utf16_text, &params) }
 }
 
 /// Map a continuous CSS-style weight (300..=900) to GDI+ FontStyle + smooth outline thickening

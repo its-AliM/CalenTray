@@ -174,6 +174,7 @@ export interface AppState {
 
 export type HostToWebMessage =
   | { type: 'state'; payload: AppState }
+  | { type: 'configPreview'; payload: { config: AppConfig } }
   | { type: 'theme'; payload: { windowsTheme: WindowsTheme } }
   | { type: 'popupShown'; payload: { nowMinutes: number; showToken: number } }
   | {

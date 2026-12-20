@@ -50,6 +50,12 @@ export default function App() {
           setHasHostState(true);
           break;
         }
+        case 'configPreview':
+          setState((prev) => ({
+            ...prev,
+            config: msg.payload.config,
+          }));
+          break;
         case 'theme':
           setState((prev) => ({
             ...prev,

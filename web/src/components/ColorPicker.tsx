@@ -205,7 +205,7 @@ export const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange }
         {label}
       </label>
       <div
-        className="flex items-center gap-1.5 px-2 py-1 rounded-[9px]"
+        className="h-[34px] flex items-center gap-1.5 px-2 rounded-[9px]"
         style={{
           background: 'var(--bg-elevated)',
           border: open ? '1px solid var(--accent-ring)' : '1px solid var(--border)',
@@ -216,11 +216,14 @@ export const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange }
           type="button"
           onClick={() => setOpen((v) => !v)}
           title="انتخاب رنگ"
-          className="relative w-7 h-6 rounded-[7px] overflow-hidden shrink-0 cursor-pointer border border-white/25 shadow-sm transition-transform hover:scale-105"
-          style={CHECKER_BG}
+          className="relative w-7 h-6 rounded-[7px] overflow-hidden shrink-0 cursor-pointer box-border"
+          style={{
+            ...CHECKER_BG,
+            border: '1px solid rgba(148, 163, 184, 0.55)',
+          }}
         >
           <span
-            className="absolute inset-0 block rounded-[6px]"
+            className="absolute inset-0 block"
             style={{ background: displayCssColor }}
           />
         </button>
@@ -332,8 +335,11 @@ export const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange }
                 </span>
               </div>
               <div
-                className="relative h-3 rounded-full overflow-hidden border border-white/15"
-                style={CHECKER_BG}
+                className="relative h-3 rounded-full overflow-hidden"
+                style={{
+                  ...CHECKER_BG,
+                  border: '1px solid rgba(148, 163, 184, 0.45)',
+                }}
               >
                 <div
                   className="absolute inset-0 pointer-events-none"
@@ -373,12 +379,12 @@ export const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange }
                       setText(sw.toUpperCase());
                       onChange(sw.toUpperCase());
                     }}
-                    className="relative h-5 rounded-[6px] overflow-hidden cursor-pointer flex items-center justify-center transition-transform hover:scale-110"
+                    className="relative h-5 rounded-[6px] overflow-hidden cursor-pointer flex items-center justify-center box-border"
                     style={{
                       ...CHECKER_BG,
                       border: active
                         ? '1.5px solid var(--accent-text)'
-                        : '1px solid rgba(255,255,255,0.2)',
+                        : '1px solid rgba(148, 163, 184, 0.45)',
                     }}
                   >
                     <span

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -79,15 +79,17 @@ const BG_SHAPE_OPTIONS: Array<{ key: IconBgShape; label: string }> = [
   { key: 'circle', label: 'دایره' },
 ];
 
-function weightLabel(w: number): string {
-  if (w <= 350) return 'نازک';
-  if (w <= 450) return 'معمولی';
-  if (w <= 550) return 'متوسط';
-  if (w <= 650) return 'نیمه‌ضخیم';
-  if (w <= 750) return 'ضخیم';
-  if (w <= 850) return 'خیلی ضخیم';
-  return 'سنگین';
-}
+const FONT_WEIGHT_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 300, label: 'نازک (300)' },
+  { value: 400, label: 'معمولی (400)' },
+  { value: 500, label: 'متوسط (500)' },
+  { value: 600, label: 'نیمه‌ضخیم (600)' },
+  { value: 700, label: 'ضخیم (700)' },
+  { value: 800, label: 'خیلی ضخیم (800)' },
+  { value: 900, label: 'سنگین (900)' },
+];
+
+const TEXT_SIZE_OPTIONS: number[] = [50, 60, 65, 70, 75, 80, 85, 90, 95, 100];
 
 const ICON_FONTS: IconFont[] = ['Segoe UI', 'Tahoma', 'Arial', 'Vazirmatn'];
 
@@ -137,6 +139,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [prayerAdvancedOpen, setPrayerAdvancedOpen] = useState(false);
   const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
   const [customIconModalOpen, setCustomIconModalOpen] = useState(false);
+  const previewTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setDraft(state.config);
@@ -170,7 +181,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const commitDraft = (next: AppConfig) => {
     setDirty(true);
     onPreviewConfigChange(next);
-    postToHost({ type: 'previewConfig', config: next });
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      postToHost({ type: 'previewConfig', config: next });
+    }, 60);
   };
 
   const updateDraft = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => {
@@ -190,21 +207,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleSave = () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     postToHost({ type: 'saveConfig', config: draft });
     onSaved(draft);
     setDirty(false);
   };
 
   const handleCancel = () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     postToHost({ type: 'closeSettings' });
   };
 
   const winSchemeLabel = state.windowsTheme.appsUseLightTheme ? 'روشن' : 'تیره';
   const themeLocked = draft.SyncWinAccent === 1;
   const formattedDay = formatDigits(state.calendar.shamsi.day, draft.IconDigits);
+  const todayFa = toPersianDigits(state.calendar.shamsi.day);
+  const todayEn = String(state.calendar.shamsi.day);
   const customIconDisplay = draft.IconCustomText.trim() || formattedDay;
   const activeThemeLabel = themeLocked
-    ? 'قفل (رنگ اصلی ویندوز فعال است)'
+    ? 'قفل (رنگ اصلی سیستم فعال است)'
     : draft.PopupTheme === 'custom'
       ? 'شخصی‌سازی'
       : THEME_PRESETS.find((t) => t.id === draft.PopupTheme)?.name;
@@ -334,7 +361,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                     <div>
                       <div className="text-[12px] font-bold">
-                        هماهنگی با تم ویندوز
+                        هماهنگی با تم سیستم
                       </div>
                       <div
                         className="text-[10.5px] flex items-center gap-1.5"
@@ -343,7 +370,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <span>حالت فعلی: {winSchemeLabel}</span>
                         <span>•</span>
                         <span className="inline-flex items-center gap-1">
-                          رنگ اصلی ویندوز:
+                          رنگ اصلی سیستم:
                           <span
                             className="w-2.5 h-2.5 rounded-full inline-block border border-white/40"
                             style={{ background: state.windowsTheme.accentColor }}
@@ -360,7 +387,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="grid grid-cols-2 gap-2 pt-0.5">
                   <MiniToggleCard
                     label="پیروی از حالت روشن/تیره"
-                    sub={`ویندوز: ${winSchemeLabel}`}
+                    sub={`سیستم: ${winSchemeLabel}`}
                     checked={draft.SyncWinScheme === 1}
                     onToggle={() =>
                       updateDraft(
@@ -370,8 +397,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                   />
                   <MiniToggleCard
-                    label="پیروی از رنگ اصلی ویندوز"
-                    sub="رنگ‌بندی انتخابی در تنظیمات ویندوز"
+                    label="پیروی از رنگ اصلی سیستم"
+                    sub="رنگ‌بندی انتخابی در تنظیمات سیستم‌عامل"
                     checked={draft.SyncWinAccent === 1}
                     swatch={state.windowsTheme.accentColor}
                     onToggle={() =>
@@ -448,7 +475,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       border: '1px solid var(--accent-ring)',
                     }}
                   >
-                    برای تغییر یا شخصی‌سازی تم پاپ‌آپ، گزینه «پیروی از رنگ اصلی ویندوز» را خاموش کنید.
+                    برای تغییر یا شخصی‌سازی تم پاپ‌آپ، گزینه «پیروی از رنگ اصلی سیستم» را خاموش کنید.
                   </div>
                 )}
 
@@ -533,7 +560,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           'linear-gradient(45deg, rgba(148,163,184,0.35) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.35) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.35) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.35) 75%)',
                         backgroundSize: '8px 8px',
                         backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0',
-                        border: `1px solid ${draft.CustomBorder}`,
+                        border: `1px solid ${draft.CustomBorder || 'rgba(148,163,184,0.45)'}`,
                       }}
                     >
                       <span
@@ -712,7 +739,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               : '1px solid var(--border-subtle)',
                           }}
                         >
-                          {opt.label} ({opt.sample})
+                          {opt.label} ({opt.key === 'en' ? todayEn : todayFa})
                         </button>
                       );
                     })}
@@ -1648,20 +1675,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           key={opt.key}
                           type="button"
                           onClick={() => updateDraft('IconDigits', opt.key)}
-                          className="py-1.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
+                          className="py-1.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer transition-colors"
                           style={{
                             background: active
-                              ? 'var(--accent)'
+                              ? 'var(--accent-soft)'
                               : 'var(--bg-elevated)',
                             color: active
-                              ? 'var(--accent-fg)'
-                              : 'var(--text)',
+                              ? 'var(--accent-text)'
+                              : 'var(--text-muted)',
                             border: active
-                              ? '1px solid transparent'
-                              : '1px solid var(--border)',
+                              ? '1px solid var(--accent-ring)'
+                              : '1px solid var(--border-subtle)',
                           }}
                         >
-                          {opt.label}
+                          {opt.label} ({opt.key === 'en' ? todayEn : todayFa})
                         </button>
                       );
                     })}
@@ -1708,59 +1735,75 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span
-                      className="text-[10.5px] font-semibold"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      ضخامت فونت
-                    </span>
-                    <span
-                      className="text-[9.5px] font-bold"
-                      style={{ color: 'var(--accent-text)' }}
-                    >
-                      {weightLabel(draft.IconFontWeight)} ({draft.IconFontWeight})
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={300}
-                    max={900}
-                    step={50}
+                  <label
+                    className="text-[10.5px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    ضخامت فونت
+                  </label>
+                  <select
                     value={draft.IconFontWeight}
                     onChange={(e) =>
                       updateDraft('IconFontWeight', Number(e.target.value))
                     }
-                    className="w-full accent-[var(--accent)] cursor-pointer"
-                  />
+                    className="w-full px-2 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {FONT_WEIGHT_OPTIONS.map((w) => (
+                      <option
+                        key={w.value}
+                        value={w.value}
+                        style={{
+                          background:
+                            liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                          color:
+                            liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                        }}
+                      >
+                        {w.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span
-                      className="text-[10.5px] font-semibold"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      اندازه متن
-                    </span>
-                    <span
-                      className="text-[10px] ltr-num font-bold"
-                      style={{ color: 'var(--accent-text)' }}
-                    >
-                      {draft.IconTextScale}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={50}
-                    max={100}
-                    step={2}
+                  <label
+                    className="text-[10.5px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    اندازه متن
+                  </label>
+                  <select
                     value={draft.IconTextScale}
                     onChange={(e) =>
                       updateDraft('IconTextScale', Number(e.target.value))
                     }
-                    className="w-full accent-[var(--accent)] cursor-pointer"
-                  />
+                    className="w-full px-2 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {TEXT_SIZE_OPTIONS.map((sz) => (
+                      <option
+                        key={sz}
+                        value={sz}
+                        style={{
+                          background:
+                            liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                          color:
+                            liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                        }}
+                      >
+                        {toPersianDigits(sz)}%
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -1786,17 +1829,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           key={opt.key}
                           type="button"
                           onClick={() => updateDraft('IconBgShape', opt.key)}
-                          className="py-1.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
+                          className="py-1.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer transition-colors"
                           style={{
                             background: active
-                              ? 'var(--accent)'
+                              ? 'var(--accent-soft)'
                               : 'var(--bg-elevated)',
                             color: active
-                              ? 'var(--accent-fg)'
-                              : 'var(--text)',
+                              ? 'var(--accent-text)'
+                              : 'var(--text-muted)',
                             border: active
-                              ? '1px solid transparent'
-                              : '1px solid var(--border)',
+                              ? '1px solid var(--accent-ring)'
+                              : '1px solid var(--border-subtle)',
                           }}
                         >
                           {opt.label}
@@ -1847,17 +1890,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 items-center">
-                    <div className="flex items-center justify-between px-2.5 py-2 rounded-[10px]"
-                      style={{
-                        background: 'var(--bg-elevated)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <span className="text-[11px] font-semibold">
-                        حاشیه دور آیکون
-                      </span>
-                      <ToggleSwitch
+                  <div className="grid grid-cols-2 gap-2.5 items-end">
+                    <div>
+                      <label
+                        className="text-[10.5px] font-semibold block mb-1"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        حاشیه
+                      </label>
+                      <div
+                        className="h-[34px] flex items-center justify-between px-2.5 rounded-[9px]"
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        <span className="text-[11px] font-semibold">
+                          حاشیه دور آیکون
+                        </span>
+                        <ToggleSwitch
                         checked={draft.IconBorderEnabled === 1}
                         onToggle={() =>
                           updateDraft(
@@ -1866,6 +1917,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           )
                         }
                       />
+                      </div>
                     </div>
                     {draft.IconBorderEnabled === 1 && (
                       <ColorField

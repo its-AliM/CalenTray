@@ -65,6 +65,7 @@ const TIMER_CHECK_HOVER_LEAVE: usize = 3;
 const TIMER_DAY_CHANGE: usize = 4;
 const TIMER_WARMUP_POPUP: usize = 5;
 const TIMER_THEME_DEBOUNCE: usize = 6;
+const TIMER_PREVIEW_DEBOUNCE: usize = 7;
 
 const MENU_SHOW_POPUP: u32 = 1001;
 const MENU_OPEN_SETTINGS: u32 = 1002;
@@ -120,6 +121,9 @@ pub struct AppState {
     pub win_theme: WindowsTheme,
     pub last_theme_sig: String,
     pub last_date_key: String,
+    pub last_icon_sig: String,
+    pub last_popup_chrome_sig: String,
+    pub last_settings_chrome_sig: String,
     pub current_hicon: Option<HICON>,
     pub tray_added: bool,
 
@@ -239,6 +243,9 @@ pub fn run() {
             win_theme,
             last_theme_sig,
             last_date_key,
+            last_icon_sig: String::new(),
+            last_popup_chrome_sig: String::new(),
+            last_settings_chrome_sig: String::new(),
             current_hicon: None,
             tray_added: false,
             wv_env: None,
@@ -300,6 +307,7 @@ pub fn run() {
             }
             st.restarting
         };
+        crate::icon::shutdown_gdiplus();
 
         APP.with(|c| *c.borrow_mut() = None);
 
@@ -383,8 +391,29 @@ fn drain_deferred_actions(state: &Rc<RefCell<AppState>>) {
     }
 }
 
+fn icon_signature(day: u32, cfg: &AppConfig, accent_hex: &str, sys_light: bool) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        day,
+        cfg.IconStyle,
+        cfg.IconDigits,
+        cfg.IconCustomText,
+        cfg.IconFont,
+        cfg.IconFontWeight,
+        cfg.IconTextScale,
+        cfg.IconTextColor,
+        cfg.IconBgShape,
+        cfg.IconBgColor,
+        cfg.IconBgRadius,
+        cfg.IconBorderEnabled,
+        cfg.IconBorderColor,
+        accent_hex,
+        sys_light as u8,
+    )
+}
+
 fn add_or_update_tray_icon(state: &Rc<RefCell<AppState>>, add: bool) {
-    let (msg_hwnd, day, cfg, accent_hex, sys_light, old_icon, already_added) = {
+    let (msg_hwnd, day, cfg, accent_hex, sys_light, sig, old_icon, already_added) = {
         let st = state.borrow();
         let cfg = effective_config(&st).clone();
         let now = Local::now();
@@ -392,12 +421,18 @@ fn add_or_update_tray_icon(state: &Rc<RefCell<AppState>>, add: bool) {
         let accent = cfg
             .active_accent_hex(st.win_theme.apps_use_light_theme, &st.win_theme.accent_color)
             .to_string();
+        let sys_light = st.win_theme.system_uses_light_theme;
+        let sig = icon_signature(jalali.day, &cfg, &accent, sys_light);
+        if !add && st.tray_added && sig == st.last_icon_sig {
+            return;
+        }
         (
             st.msg_hwnd,
             jalali.day,
             cfg,
             accent,
-            st.win_theme.system_uses_light_theme,
+            sys_light,
+            sig,
             st.current_hicon,
             st.tray_added,
         )
@@ -427,6 +462,7 @@ fn add_or_update_tray_icon(state: &Rc<RefCell<AppState>>, add: bool) {
 
     let mut st = state.borrow_mut();
     st.current_hicon = Some(new_icon);
+    st.last_icon_sig = sig;
     st.tray_added = true;
 }
 
@@ -503,21 +539,48 @@ fn apply_live_windows_theme(state: &Rc<RefCell<AppState>>) {
 
 fn update_window_chrome(state: &Rc<RefCell<AppState>>, is_popup: bool) {
     let (hwnd, wv, is_dark, bg_hex) = {
-        let st = state.borrow();
+        let mut st = state.borrow_mut();
         let cfg = effective_config(&st);
         let dark = cfg.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
         let bg = cfg.active_base_bg_hex(st.win_theme.apps_use_light_theme).to_string();
-        if is_popup {
-            (st.popup_hwnd, st.popup_wv.clone(), dark, bg)
+        let sig = format!("{}|{}", dark as u8, bg);
+        let (hwnd, wv, slot) = if is_popup {
+            (st.popup_hwnd, st.popup_wv.clone(), &mut st.last_popup_chrome_sig)
         } else {
-            (st.settings_hwnd, st.settings_wv.clone(), dark, bg)
+            (st.settings_hwnd, st.settings_wv.clone(), &mut st.last_settings_chrome_sig)
+        };
+        if hwnd.is_invalid() && wv.is_none() {
+            return;
         }
+        if *slot == sig {
+            return;
+        }
+        *slot = sig;
+        (hwnd, wv, dark, bg)
     };
     if !hwnd.is_invalid() {
         apply_modern_frame(hwnd, is_dark, is_popup);
     }
     if let Some(wv) = wv {
         wv.set_bg_color(&bg_hex);
+    }
+}
+
+fn push_config_preview(state: &Rc<RefCell<AppState>>) {
+    let (wv, cfg) = {
+        let st = state.borrow();
+        if !st.popup_ready {
+            return;
+        }
+        (st.popup_wv.clone(), effective_config(&st).clone())
+    };
+    if let Some(wv) = wv {
+        if let Ok(val) = serde_json::to_value(cfg) {
+            wv.post_json(&json!({
+                "type": "configPreview",
+                "payload": { "config": val }
+            }));
+        }
     }
 }
 
@@ -865,6 +928,11 @@ fn close_settings(state: &Rc<RefCell<AppState>>) {
         let wv = st.settings_wv.take();
         let hwnd = st.settings_hwnd;
         st.settings_hwnd = HWND::default();
+        st.last_settings_chrome_sig.clear();
+        let msg_hwnd = st.msg_hwnd;
+        unsafe {
+            let _ = KillTimer(Some(msg_hwnd), TIMER_PREVIEW_DEBOUNCE);
+        }
         (wv, hwnd, had_preview)
     };
     if let Some(wv) = wv {
@@ -880,9 +948,7 @@ fn close_settings(state: &Rc<RefCell<AppState>>) {
     if had_preview {
         add_or_update_tray_icon(state, false);
         update_window_chrome(state, true);
-        if state.borrow().popup_ready {
-            push_full_state(state, "popup");
-        }
+        push_config_preview(state);
     }
     hide_popup(state);
 }
@@ -1170,11 +1236,32 @@ fn handle_web_message(state: &Rc<RefCell<AppState>>, view_name: &'static str, ra
 
         "previewConfig" => {
             if let Some(cfg_obj) = msg.get("config").and_then(Value::as_object) {
-                {
+                let msg_hwnd = {
                     let mut st = state.borrow_mut();
                     let mut next = st.preview_config.clone().unwrap_or_else(|| st.config.clone());
                     next.apply_patch(cfg_obj);
                     st.preview_config = Some(next);
+                    st.msg_hwnd
+                };
+                // Defer DWM / tray icon / popup updates onto a coalesced Win32 timer
+                // so rapid color or slider changes never block the WebView2 COM callback.
+                unsafe {
+                    let _ = SetTimer(Some(msg_hwnd), TIMER_PREVIEW_DEBOUNCE, 60, None);
+                }
+            }
+        }
+
+        "saveConfig" => {
+            if let Some(cfg_obj) = msg.get("config").and_then(Value::as_object) {
+                let msg_hwnd = {
+                    let mut st = state.borrow_mut();
+                    st.preview_config = None;
+                    st.config.apply_patch(cfg_obj);
+                    let _ = st.config.save(&st.ini_path);
+                    st.msg_hwnd
+                };
+                unsafe {
+                    let _ = KillTimer(Some(msg_hwnd), TIMER_PREVIEW_DEBOUNCE);
                 }
                 update_window_chrome(state, true);
                 update_window_chrome(state, false);
@@ -1182,20 +1269,6 @@ fn handle_web_message(state: &Rc<RefCell<AppState>>, view_name: &'static str, ra
                 if state.borrow().popup_ready {
                     push_full_state(state, "popup");
                 }
-            }
-        }
-
-        "saveConfig" => {
-            if let Some(cfg_obj) = msg.get("config").and_then(Value::as_object) {
-                {
-                    let mut st = state.borrow_mut();
-                    st.preview_config = None;
-                    st.config.apply_patch(cfg_obj);
-                    let _ = st.config.save(&st.ini_path);
-                }
-                update_window_chrome(state, true);
-                update_window_chrome(state, false);
-                refresh_all(state);
                 send_toast(state, "تنظیمات با موفقیت ذخیره شد.", "ok");
                 enqueue_action(state, DeferredAction::CloseSettings);
             }
@@ -1706,6 +1779,13 @@ unsafe extern "system" fn msg_wnd_proc(
                 TIMER_THEME_DEBOUNCE => {
                     let _ = KillTimer(Some(hwnd), TIMER_THEME_DEBOUNCE);
                     apply_live_windows_theme(state);
+                }
+                TIMER_PREVIEW_DEBOUNCE => {
+                    let _ = KillTimer(Some(hwnd), TIMER_PREVIEW_DEBOUNCE);
+                    update_window_chrome(state, true);
+                    update_window_chrome(state, false);
+                    add_or_update_tray_icon(state, false);
+                    push_config_preview(state);
                 }
                 TIMER_DAY_CHANGE => {
                     let now = Local::now();

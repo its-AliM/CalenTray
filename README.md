@@ -3,6 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/its-AliM/CalenTray?include_prereleases&style=flat-square)](https://github.com/its-AliM/CalenTray/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/its-AliM/CalenTray/ci.yml?branch=main&style=flat-square)](https://github.com/its-AliM/CalenTray/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4?style=flat-square)](#requirements)
+[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
 A lightweight Persian (Jalali) calendar for the Windows system tray, built with Rust, Win32, and WebView2.
 
@@ -92,3 +93,7 @@ The workflow verifies the tag matches `Cargo.toml`, builds the release executabl
 - [persian-calendar/events](https://github.com/persian-calendar/events) for the events dataset
 - [PrayTimes](https://praytimes.org/docs/manual) for prayer time calculations
 - [Vazirmatn](https://github.com/rastikerdar/vazirmatn) for Persian typography
+
+## License
+
+Licensed under the [MIT License](LICENSE) — © Ali Mahmoudi ([@its-AliM](https://github.com/its-AliM)).

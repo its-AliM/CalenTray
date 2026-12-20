@@ -1,7 +1,7 @@
 # CalenTray
 
-[![Release](https://img.shields.io/github/v/release/its-AliM/ShamsiTray?include_prereleases&style=flat-square)](https://github.com/its-AliM/ShamsiTray/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/its-AliM/ShamsiTray/ci.yml?branch=main&style=flat-square)](https://github.com/its-AliM/ShamsiTray/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/its-AliM/CalenTray?include_prereleases&style=flat-square)](https://github.com/its-AliM/CalenTray/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/its-AliM/CalenTray/ci.yml?branch=main&style=flat-square)](https://github.com/its-AliM/CalenTray/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4?style=flat-square)](#requirements)
 
 A lightweight Persian (Jalali) calendar for the Windows system tray, built with Rust, Win32, and WebView2.
@@ -22,7 +22,7 @@ A lightweight Persian (Jalali) calendar for the Windows system tray, built with 
 
 ## Installation
 
-1. Download the latest executable or portable `.zip` from the [Releases](https://github.com/its-AliM/ShamsiTray/releases) page.
+1. Download the latest executable or portable `.zip` from the [Releases](https://github.com/its-AliM/CalenTray/releases) page.
 2. Run `CalenTray.exe`.
 3. Optionally enable **Run at startup** from the tray menu or settings window.
 
@@ -85,7 +85,7 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-The workflow verifies the tag matches `Cargo.toml`, builds the release executable and portable archive with SHA-256 checksums, and creates the GitHub Release. Tags containing a prerelease suffix (for example, `vX.Y.Z-beta.1`) are marked as pre-releases automatically.
+The workflow verifies the tag matches `Cargo.toml`, builds the release executable and portable archive, and publishes the GitHub Release as a pre-release by default. Promote it to Latest on GitHub when ready.
 
 ## Credits
 

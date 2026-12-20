@@ -9,7 +9,7 @@ on:
       prerelease:
         description: Mark release as pre-release
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -47,7 +47,7 @@ jobs:
           $isPrerelease = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
             "${{ inputs.prerelease }}"
           } else {
-            ($tag -match '-').ToString().ToLower()
+            "true"
           }
 
           "version=$cargoVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -109,12 +109,6 @@ jobs:
           Copy-Item "README.md" "$stage/README.md"
           Compress-Archive -Path "$stage/*" -DestinationPath "$outDir/$zipName" -Force
 
-          $hashes = foreach ($f in @($exeName, $zipName)) {
-            $h = (Get-FileHash -Algorithm SHA256 "$outDir/$f").Hash.ToLower()
-            "$h  $f"
-          }
-          $hashes | Set-Content -Path "$outDir/SHA256SUMS.txt" -Encoding ascii
-
       - name: Upload workflow artifact (dry run)
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
@@ -133,4 +127,3 @@ jobs:
           files: |
             dist-release/CalenTray-${{ steps.meta.outputs.tag }}-windows-x64.exe
             dist-release/CalenTray-${{ steps.meta.outputs.tag }}-windows-x64.zip
-            dist-release/SHA256SUMS.txt

@@ -450,16 +450,26 @@ export const PopupView: React.FC<PopupViewProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-7 gap-1.5 mb-2">
+              <div className="grid grid-cols-7 gap-1.5 mb-1.5">
                 {THEME_PRESETS.map((preset) => {
-                  const selectedPreset = preset.id === config.PopupTheme;
+                  const locked = config.SyncWinAccent === 1;
+                  const selectedPreset = !locked && preset.id === config.PopupTheme;
                   return (
                     <button
                       key={preset.id}
                       type="button"
-                      title={preset.name}
+                      disabled={locked}
+                      title={
+                        locked
+                          ? 'برای تغییر تم پاپ‌آپ، «رنگ ویندوز» را خاموش کنید'
+                          : preset.name
+                      }
                       onClick={() => handleSelectTheme(preset.id)}
-                      className="h-6 rounded-[7px] transition-transform duration-150 hover:scale-105 cursor-pointer flex items-center justify-center"
+                      className={`h-6 rounded-[7px] transition-transform duration-150 flex items-center justify-center ${
+                        locked
+                          ? 'opacity-40 cursor-not-allowed'
+                          : 'hover:scale-105 cursor-pointer'
+                      }`}
                       style={{
                         background: `linear-gradient(135deg, ${preset.swatchGradient[0]}, ${preset.swatchGradient[1]})`,
                         boxShadow: selectedPreset
@@ -474,6 +484,12 @@ export const PopupView: React.FC<PopupViewProps> = ({
                   );
                 })}
               </div>
+
+              {config.SyncWinAccent === 1 && (
+                <div className="text-[9.5px] opacity-75 mb-2 text-center">
+                  تم پاپ‌آپ هنگام فعال بودن «رنگ ویندوز» قفل است.
+                </div>
+              )}
 
               <div className="flex items-center gap-1.5">
                 <button

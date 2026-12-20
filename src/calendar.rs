@@ -150,6 +150,27 @@ pub fn to_persian_digits(input: &str) -> String {
     out
 }
 
+pub fn to_arabic_digits(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for ch in input.chars() {
+        let mapped = match ch {
+            '0' => '٠',
+            '1' => '١',
+            '2' => '٢',
+            '3' => '٣',
+            '4' => '٤',
+            '5' => '٥',
+            '6' => '٦',
+            '7' => '٧',
+            '8' => '٨',
+            '9' => '٩',
+            other => other,
+        };
+        out.push(mapped);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +187,6 @@ mod tests {
         assert_eq!(hijri, SimpleDate { year: 1448, month: 7, day: 8 });
 
         assert_eq!(to_persian_digits("1405/09/28"), "۱۴۰۵/۰۹/۲۸");
+        assert_eq!(to_arabic_digits("1405/09/28"), "١٤٠٥/٠٩/٢٨");
     }
 }

@@ -5,10 +5,14 @@ export type PopupThemeId =
   | 'midnight'
   | 'sunset'
   | 'ocean'
-  | 'rose';
+  | 'rose'
+  | 'custom';
 
 export type ColorSchemeMode = 'auto' | 'light' | 'dark';
-export type IconStyle = 'badge' | 'auto' | 'white' | 'black';
+export type IconStyle = 'badge' | 'auto' | 'white' | 'black' | 'custom';
+export type IconDigits = 'fa' | 'en' | 'ar';
+export type IconBgShape = 'none' | 'rounded' | 'circle' | 'square';
+export type IconFont = 'Segoe UI' | 'Tahoma' | 'Arial' | 'Vazirmatn';
 export type SettingsTab = 'theme' | 'display' | 'system';
 
 export interface City {
@@ -56,11 +60,28 @@ export interface AppConfig {
   PrayerRounding: PrayerRoundingMethod;
   HijriOffset: number;
   IconStyle: IconStyle;
+  IconDigits: IconDigits;
+  IconCustomText: string;
+  IconFont: IconFont;
+  IconBold: number;
+  IconTextScale: number;
+  IconTextColor: string;
+  IconBgShape: IconBgShape;
+  IconBgColor: string;
+  IconBgRadius: number;
+  IconBorderEnabled: number;
+  IconBorderColor: string;
   PopupTheme: PopupThemeId;
   SyncWinScheme: number;
   SyncWinAccent: number;
   ColorScheme: 'light' | 'dark';
   CustomAccent: string;
+  CustomBg: string;
+  CustomHeaderBg: string;
+  CustomText: string;
+  CustomMutedText: string;
+  CustomTileBg: string;
+  CustomBorder: string;
 }
 
 export interface WindowsTheme {
@@ -180,6 +201,7 @@ export type WebToHostMessage =
   | { type: 'closeSettings' }
   | { type: 'hidePopup' }
   | { type: 'saveConfig'; config: AppConfig }
+  | { type: 'previewConfig'; config: AppConfig }
   | {
       type: 'setQuickTheme';
       patch: Partial<

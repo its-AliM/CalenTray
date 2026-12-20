@@ -55,11 +55,23 @@ pub fn theme_colors(name: &str) -> ThemeColors {
 }
 
 pub fn is_valid_theme(name: &str) -> bool {
-    matches!(name, "fluent" | "teal" | "aurora" | "midnight" | "sunset" | "ocean" | "rose")
+    matches!(name, "fluent" | "teal" | "aurora" | "midnight" | "sunset" | "ocean" | "rose" | "custom")
 }
 
 pub fn is_valid_icon_style(s: &str) -> bool {
-    matches!(s, "badge" | "auto" | "white" | "black")
+    matches!(s, "badge" | "auto" | "white" | "black" | "custom")
+}
+
+pub fn is_valid_digits(d: &str) -> bool {
+    matches!(d, "fa" | "en" | "ar")
+}
+
+pub fn is_valid_bg_shape(s: &str) -> bool {
+    matches!(s, "none" | "rounded" | "circle" | "square")
+}
+
+pub fn is_valid_icon_font(f: &str) -> bool {
+    matches!(f, "Segoe UI" | "Tahoma" | "Arial" | "Vazirmatn")
 }
 
 pub fn is_valid_prayer_method(m: &str) -> bool {
@@ -102,11 +114,28 @@ pub struct AppConfig {
     pub PrayerRounding: String,
     pub HijriOffset: i32,
     pub IconStyle: String,
+    pub IconDigits: String,
+    pub IconCustomText: String,
+    pub IconFont: String,
+    pub IconBold: i32,
+    pub IconTextScale: i32,
+    pub IconTextColor: String,
+    pub IconBgShape: String,
+    pub IconBgColor: String,
+    pub IconBgRadius: i32,
+    pub IconBorderEnabled: i32,
+    pub IconBorderColor: String,
     pub PopupTheme: String,
     pub SyncWinScheme: i32,
     pub SyncWinAccent: i32,
     pub ColorScheme: String,
     pub CustomAccent: String,
+    pub CustomBg: String,
+    pub CustomHeaderBg: String,
+    pub CustomText: String,
+    pub CustomMutedText: String,
+    pub CustomTileBg: String,
+    pub CustomBorder: String,
 }
 
 impl Default for AppConfig {
@@ -130,11 +159,28 @@ impl Default for AppConfig {
             PrayerRounding: "down".to_string(),
             HijriOffset: 0,
             IconStyle: "auto".to_string(),
+            IconDigits: "fa".to_string(),
+            IconCustomText: String::new(),
+            IconFont: "Segoe UI".to_string(),
+            IconBold: 1,
+            IconTextScale: 90,
+            IconTextColor: "#FFFFFF".to_string(),
+            IconBgShape: "rounded".to_string(),
+            IconBgColor: "#0F766E".to_string(),
+            IconBgRadius: 21,
+            IconBorderEnabled: 0,
+            IconBorderColor: "#FFFFFF".to_string(),
             PopupTheme: "fluent".to_string(),
             SyncWinScheme: 1,
             SyncWinAccent: 1,
             ColorScheme: "dark".to_string(),
             CustomAccent: "#0F766E".to_string(),
+            CustomBg: "#161B22".to_string(),
+            CustomHeaderBg: "#0F172A".to_string(),
+            CustomText: "#F1F5F9".to_string(),
+            CustomMutedText: "#94A3B8".to_string(),
+            CustomTileBg: "#1E293B".to_string(),
+            CustomBorder: "#334155".to_string(),
         }
     }
 }
@@ -183,6 +229,31 @@ impl AppConfig {
         if let Some(v) = get("Icon", "Style") {
             if is_valid_icon_style(v) { cfg.IconStyle = v.to_string(); }
         }
+        if let Some(v) = get("Icon", "Digits") {
+            if is_valid_digits(v) { cfg.IconDigits = v.to_string(); }
+        }
+        if let Some(v) = get("Icon", "CustomText") {
+            cfg.IconCustomText = v.chars().take(4).collect();
+        }
+        if let Some(v) = get("Icon", "Font") {
+            if is_valid_icon_font(v) { cfg.IconFont = v.to_string(); }
+        }
+        if let Some(v) = get("Icon", "Bold") { cfg.IconBold = clamp_int(v, 0, 1, 1); }
+        if let Some(v) = get("Icon", "TextScale") { cfg.IconTextScale = clamp_int(v, 50, 100, 90); }
+        if let Some(v) = get("Icon", "TextColor") {
+            if is_valid_hex_color(v) { cfg.IconTextColor = v.to_string(); }
+        }
+        if let Some(v) = get("Icon", "BgShape") {
+            if is_valid_bg_shape(v) { cfg.IconBgShape = v.to_string(); }
+        }
+        if let Some(v) = get("Icon", "BgColor") {
+            if is_valid_hex_color(v) { cfg.IconBgColor = v.to_string(); }
+        }
+        if let Some(v) = get("Icon", "BgRadius") { cfg.IconBgRadius = clamp_int(v, 0, 50, 21); }
+        if let Some(v) = get("Icon", "BorderEnabled") { cfg.IconBorderEnabled = clamp_int(v, 0, 1, 0); }
+        if let Some(v) = get("Icon", "BorderColor") {
+            if is_valid_hex_color(v) { cfg.IconBorderColor = v.to_string(); }
+        }
         if let Some(v) = get("Theme", "PopupTheme") {
             if is_valid_theme(v) { cfg.PopupTheme = v.to_string(); }
         }
@@ -193,6 +264,24 @@ impl AppConfig {
         }
         if let Some(v) = get("Theme", "CustomAccent") {
             if is_valid_hex_color(v) { cfg.CustomAccent = v.to_string(); }
+        }
+        if let Some(v) = get("Theme", "CustomBg") {
+            if is_valid_hex_color(v) { cfg.CustomBg = v.to_string(); }
+        }
+        if let Some(v) = get("Theme", "CustomHeaderBg") {
+            if is_valid_hex_color(v) { cfg.CustomHeaderBg = v.to_string(); }
+        }
+        if let Some(v) = get("Theme", "CustomText") {
+            if is_valid_hex_color(v) { cfg.CustomText = v.to_string(); }
+        }
+        if let Some(v) = get("Theme", "CustomMutedText") {
+            if is_valid_hex_color(v) { cfg.CustomMutedText = v.to_string(); }
+        }
+        if let Some(v) = get("Theme", "CustomTileBg") {
+            if is_valid_hex_color(v) { cfg.CustomTileBg = v.to_string(); }
+        }
+        if let Some(v) = get("Theme", "CustomBorder") {
+            if is_valid_hex_color(v) { cfg.CustomBorder = v.to_string(); }
         }
 
         cfg
@@ -224,12 +313,29 @@ Rounding={}\r\n\
 Offset={}\r\n\
 [Icon]\r\n\
 Style={}\r\n\
+Digits={}\r\n\
+CustomText={}\r\n\
+Font={}\r\n\
+Bold={}\r\n\
+TextScale={}\r\n\
+TextColor={}\r\n\
+BgShape={}\r\n\
+BgColor={}\r\n\
+BgRadius={}\r\n\
+BorderEnabled={}\r\n\
+BorderColor={}\r\n\
 [Theme]\r\n\
 PopupTheme={}\r\n\
 SyncWinScheme={}\r\n\
 SyncWinAccent={}\r\n\
 ColorScheme={}\r\n\
-CustomAccent={}\r\n",
+CustomAccent={}\r\n\
+CustomBg={}\r\n\
+CustomHeaderBg={}\r\n\
+CustomText={}\r\n\
+CustomMutedText={}\r\n\
+CustomTileBg={}\r\n\
+CustomBorder={}\r\n",
             self.ShowEvents,
             self.ShowPrayer,
             self.ShowHijri,
@@ -248,11 +354,28 @@ CustomAccent={}\r\n",
             self.PrayerRounding,
             self.HijriOffset,
             self.IconStyle,
+            self.IconDigits,
+            self.IconCustomText.replace(['\r', '\n'], ""),
+            self.IconFont,
+            self.IconBold,
+            self.IconTextScale,
+            self.IconTextColor,
+            self.IconBgShape,
+            self.IconBgColor,
+            self.IconBgRadius,
+            self.IconBorderEnabled,
+            self.IconBorderColor,
             self.PopupTheme,
             self.SyncWinScheme,
             self.SyncWinAccent,
             self.ColorScheme,
             self.CustomAccent,
+            self.CustomBg,
+            self.CustomHeaderBg,
+            self.CustomText,
+            self.CustomMutedText,
+            self.CustomTileBg,
+            self.CustomBorder,
         );
         fs::write(ini_path, content)
     }
@@ -300,6 +423,31 @@ CustomAccent={}\r\n",
         if let Some(s) = get_str("IconStyle") {
             if is_valid_icon_style(s) { self.IconStyle = s.to_string(); }
         }
+        if let Some(s) = get_str("IconDigits") {
+            if is_valid_digits(s) { self.IconDigits = s.to_string(); }
+        }
+        if let Some(s) = get_str("IconCustomText") {
+            self.IconCustomText = s.chars().take(4).collect();
+        }
+        if let Some(s) = get_str("IconFont") {
+            if is_valid_icon_font(s) { self.IconFont = s.to_string(); }
+        }
+        if let Some(v) = get_int("IconBold") { self.IconBold = v.clamp(0, 1); }
+        if let Some(v) = get_int("IconTextScale") { self.IconTextScale = v.clamp(50, 100); }
+        if let Some(s) = get_str("IconTextColor") {
+            if is_valid_hex_color(s) { self.IconTextColor = s.to_string(); }
+        }
+        if let Some(s) = get_str("IconBgShape") {
+            if is_valid_bg_shape(s) { self.IconBgShape = s.to_string(); }
+        }
+        if let Some(s) = get_str("IconBgColor") {
+            if is_valid_hex_color(s) { self.IconBgColor = s.to_string(); }
+        }
+        if let Some(v) = get_int("IconBgRadius") { self.IconBgRadius = v.clamp(0, 50); }
+        if let Some(v) = get_int("IconBorderEnabled") { self.IconBorderEnabled = v.clamp(0, 1); }
+        if let Some(s) = get_str("IconBorderColor") {
+            if is_valid_hex_color(s) { self.IconBorderColor = s.to_string(); }
+        }
         if let Some(s) = get_str("PopupTheme") {
             if is_valid_theme(s) { self.PopupTheme = s.to_string(); }
         }
@@ -308,6 +456,24 @@ CustomAccent={}\r\n",
         }
         if let Some(s) = get_str("CustomAccent") {
             if is_valid_hex_color(s) { self.CustomAccent = s.to_string(); }
+        }
+        if let Some(s) = get_str("CustomBg") {
+            if is_valid_hex_color(s) { self.CustomBg = s.to_string(); }
+        }
+        if let Some(s) = get_str("CustomHeaderBg") {
+            if is_valid_hex_color(s) { self.CustomHeaderBg = s.to_string(); }
+        }
+        if let Some(s) = get_str("CustomText") {
+            if is_valid_hex_color(s) { self.CustomText = s.to_string(); }
+        }
+        if let Some(s) = get_str("CustomMutedText") {
+            if is_valid_hex_color(s) { self.CustomMutedText = s.to_string(); }
+        }
+        if let Some(s) = get_str("CustomTileBg") {
+            if is_valid_hex_color(s) { self.CustomTileBg = s.to_string(); }
+        }
+        if let Some(s) = get_str("CustomBorder") {
+            if is_valid_hex_color(s) { self.CustomBorder = s.to_string(); }
         }
     }
 
@@ -325,11 +491,17 @@ CustomAccent={}\r\n",
         if self.SyncWinAccent == 1 {
             return win_accent;
         }
+        if self.PopupTheme == "custom" {
+            return &self.CustomAccent;
+        }
         let tc = theme_colors(&self.PopupTheme);
         if self.active_scheme(apps_use_light_theme) == "dark" { tc.dark } else { tc.light }
     }
 
-    pub fn active_base_bg_hex(&self, apps_use_light_theme: bool) -> &'static str {
+    pub fn active_base_bg_hex(&self, apps_use_light_theme: bool) -> &str {
+        if self.SyncWinAccent == 0 && self.PopupTheme == "custom" {
+            return &self.CustomBg;
+        }
         let tc = theme_colors(&self.PopupTheme);
         if self.active_scheme(apps_use_light_theme) == "dark" { tc.bg_dark } else { tc.bg_light }
     }
@@ -402,9 +574,62 @@ mod tests {
         let cfg = AppConfig::default();
         assert_eq!(cfg.PrayerRounding, "down");
         assert_eq!(cfg.IconStyle, "auto");
+        assert_eq!(cfg.IconDigits, "fa");
         assert_eq!(cfg.PrayerMethod, "Tehran");
         assert_eq!(cfg.PrayerMidnight, "Jafari");
         assert_eq!(cfg.ShowIranEvents, 1);
         assert_eq!(cfg.ShowAfghanistanEvents, 0);
+        assert!(is_valid_theme("custom"));
+        assert!(is_valid_icon_style("custom"));
+    }
+
+    #[test]
+    fn custom_theme_and_icon_roundtrip() {
+        let dir = std::env::temp_dir().join("calentray_cfg_test.ini");
+        let cfg = AppConfig {
+            PopupTheme: "custom".into(),
+            SyncWinAccent: 0,
+            CustomBg: "#112233".into(),
+            CustomHeaderBg: "#223344".into(),
+            CustomText: "#EEEEEE".into(),
+            CustomMutedText: "#AAAAAA".into(),
+            CustomTileBg: "#18293A".into(),
+            CustomBorder: "#445566".into(),
+            CustomAccent: "#FF5500".into(),
+            IconStyle: "custom".into(),
+            IconDigits: "ar".into(),
+            IconCustomText: "AB".into(),
+            IconFont: "Tahoma".into(),
+            IconBold: 0,
+            IconTextScale: 75,
+            IconTextColor: "#123456".into(),
+            IconBgShape: "circle".into(),
+            IconBgColor: "#654321".into(),
+            IconBgRadius: 35,
+            IconBorderEnabled: 1,
+            IconBorderColor: "#ABCDEF".into(),
+            ..Default::default()
+        };
+
+        cfg.save(&dir).unwrap();
+        let loaded = AppConfig::load(&dir);
+        let _ = fs::remove_file(&dir);
+
+        assert_eq!(loaded.PopupTheme, "custom");
+        assert_eq!(loaded.CustomBg, "#112233");
+        assert_eq!(loaded.active_base_bg_hex(false), "#112233");
+        assert_eq!(loaded.active_accent_hex(false, "#000000"), "#FF5500");
+        assert_eq!(loaded.IconStyle, "custom");
+        assert_eq!(loaded.IconDigits, "ar");
+        assert_eq!(loaded.IconCustomText, "AB");
+        assert_eq!(loaded.IconFont, "Tahoma");
+        assert_eq!(loaded.IconBold, 0);
+        assert_eq!(loaded.IconTextScale, 75);
+        assert_eq!(loaded.IconTextColor, "#123456");
+        assert_eq!(loaded.IconBgShape, "circle");
+        assert_eq!(loaded.IconBgColor, "#654321");
+        assert_eq!(loaded.IconBgRadius, 35);
+        assert_eq!(loaded.IconBorderEnabled, 1);
+        assert_eq!(loaded.IconBorderColor, "#ABCDEF");
     }
 }

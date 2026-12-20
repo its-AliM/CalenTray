@@ -7,6 +7,7 @@ import {
   Globe,
   Monitor,
   Moon,
+  Paintbrush,
   Palette,
   Power,
   RefreshCw,
@@ -19,6 +20,9 @@ import {
 import type {
   AppConfig,
   AppState,
+  IconBgShape,
+  IconDigits,
+  IconFont,
   IconStyle,
   PopupThemeId,
   PrayerAsrMethod,
@@ -36,9 +40,8 @@ import {
   ROUNDING_METHODS,
 } from '../prayer';
 import { THEME_PRESETS, resolveTheme } from '../themes';
-import { toPersianDigits } from '../utils';
+import { formatDigits, toPersianDigits } from '../utils';
 import { isWebView2, postToHost } from '../bridge';
-import { MiniPopupPreview } from './MiniPopupPreview';
 
 interface SettingsViewProps {
   state: AppState;
@@ -57,11 +60,63 @@ const DELAY_OPTIONS = [
 const HIJRI_OFFSETS = [-2, -1, 0, 1, 2];
 
 const ICON_STYLES: Array<{ key: IconStyle; label: string; desc: string }> = [
-  { key: 'badge', label: 'نشان رنگی', desc: 'هماهنگ با رنگ تاکید' },
-  { key: 'auto', label: 'شفاف هوشمند', desc: 'هماهنگ با تسکبار' },
-  { key: 'white', label: 'سفید شفاف', desc: 'مناسب تسکبار تیره' },
-  { key: 'black', label: 'مشکی شفاف', desc: 'مناسب تسکبار روشن' },
+  { key: 'badge', label: 'نشان رنگی', desc: 'هماهنگ با رنگ اصلی' },
+  { key: 'auto', label: 'شفاف هوشمند', desc: 'هماهنگ با نوار وظیفه' },
+  { key: 'white', label: 'شفاف سفید', desc: 'مناسب نوار وظیفه تیره' },
+  { key: 'black', label: 'شفاف مشکی', desc: 'مناسب نوار وظیفه روشن' },
+  { key: 'custom', label: 'سفارشی', desc: 'تنظیم دستی کامل' },
 ];
+
+const DIGIT_OPTIONS: Array<{ key: IconDigits; label: string; sample: string }> = [
+  { key: 'fa', label: 'فارسی', sample: '۲۸' },
+  { key: 'en', label: 'انگلیسی', sample: '28' },
+  { key: 'ar', label: 'عربی', sample: '٢٨' },
+];
+
+const BG_SHAPE_OPTIONS: Array<{ key: IconBgShape; label: string }> = [
+  { key: 'none', label: 'بدون' },
+  { key: 'rounded', label: 'گردگوشه' },
+  { key: 'circle', label: 'دایره' },
+  { key: 'square', label: 'مربع' },
+];
+
+const ICON_FONTS: IconFont[] = ['Segoe UI', 'Tahoma', 'Arial', 'Vazirmatn'];
+
+const CUSTOM_DARK_PALETTE: Partial<AppConfig> = {
+  CustomAccent: '#0F766E',
+  CustomBg: '#161B22',
+  CustomHeaderBg: '#0F172A',
+  CustomText: '#F1F5F9',
+  CustomMutedText: '#94A3B8',
+  CustomTileBg: '#1E293B',
+  CustomBorder: '#334155',
+};
+
+const CUSTOM_LIGHT_PALETTE: Partial<AppConfig> = {
+  CustomAccent: '#0F766E',
+  CustomBg: '#F8FAFC',
+  CustomHeaderBg: '#FFFFFF',
+  CustomText: '#0F172A',
+  CustomMutedText: '#64748B',
+  CustomTileBg: '#FFFFFF',
+  CustomBorder: '#CBD5E1',
+};
+
+const DEFAULT_CUSTOM_ICON: Partial<AppConfig> = {
+  IconCustomText: '',
+  IconDigits: 'fa',
+  IconFont: 'Segoe UI',
+  IconBold: 1,
+  IconTextScale: 90,
+  IconTextColor: '#FFFFFF',
+  IconBgShape: 'rounded',
+  IconBgColor: '#0F766E',
+  IconBgRadius: 21,
+  IconBorderEnabled: 0,
+  IconBorderColor: '#FFFFFF',
+};
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   state,
@@ -73,6 +128,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [draft, setDraft] = useState<AppConfig>(state.config);
   const [dirty, setDirty] = useState(false);
   const [prayerAdvancedOpen, setPrayerAdvancedOpen] = useState(false);
+  const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
+  const [customIconModalOpen, setCustomIconModalOpen] = useState(false);
 
   useEffect(() => {
     setDraft(state.config);
@@ -83,16 +140,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (initialTab) setTab(initialTab);
   }, [initialTab]);
 
+  // Intercept Escape while an internal modal is open so Settings stays open
+  useEffect(() => {
+    if (!customThemeModalOpen && !customIconModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setCustomThemeModalOpen(false);
+        setCustomIconModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [customThemeModalOpen, customIconModalOpen]);
+
   const liveTheme = useMemo(
     () => resolveTheme(draft, state.windowsTheme),
     [draft, state.windowsTheme],
   );
 
+  const commitDraft = (next: AppConfig) => {
+    setDirty(true);
+    onPreviewConfigChange(next);
+    postToHost({ type: 'previewConfig', config: next });
+  };
+
   const updateDraft = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => {
     setDraft((prev) => {
       const next = { ...prev, [key]: value };
-      setDirty(true);
-      onPreviewConfigChange(next);
+      commitDraft(next);
+      return next;
+    });
+  };
+
+  const updateDraftMany = (patch: Partial<AppConfig>) => {
+    setDraft((prev) => {
+      const next = { ...prev, ...patch };
+      commitDraft(next);
       return next;
     });
   };
@@ -108,6 +193,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const winSchemeLabel = state.windowsTheme.appsUseLightTheme ? 'روشن' : 'تیره';
+  const themeLocked = draft.SyncWinAccent === 1;
+  const formattedDay = formatDigits(state.calendar.shamsi.day, draft.IconDigits);
+  const customIconDisplay = draft.IconCustomText.trim() || formattedDay;
+  const activeThemeLabel = themeLocked
+    ? 'قفل (رنگ اصلی ویندوز فعال است)'
+    : draft.PopupTheme === 'custom'
+      ? 'شخصی‌سازی'
+      : THEME_PRESETS.find((t) => t.id === draft.PopupTheme)?.name;
 
   return (
     <div
@@ -119,7 +212,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       style={{ color: 'var(--text)' }}
     >
       <div
-        className={`calentray-surface calentray-ambient h-full flex flex-col overflow-hidden ${
+        className={`relative calentray-surface calentray-ambient h-full flex flex-col overflow-hidden ${
           isWebView2 ? 'rounded-none' : 'rounded-[20px] backdrop-blur-xl'
         }`}
         style={isWebView2 ? { boxShadow: 'none', border: 'none' } : undefined}
@@ -212,204 +305,325 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* Main Content */}
         <main className="relative z-10 flex-1 overflow-y-auto calentray-scroll px-4 py-3.5">
           {tab === 'theme' && (
-            <div className="grid grid-cols-[1fr_210px] gap-4 items-start animate-fade-slide">
-              {/* Left Column: Controls */}
-              <div className="space-y-3.5">
-                {/* Windows Theme Sync Card */}
-                <section
-                  className="p-3 rounded-[14px] space-y-2.5"
-                  style={{
-                    background: 'var(--tile-bg)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-7 h-7 rounded-[9px] flex items-center justify-center"
-                        style={{
-                          background: 'var(--accent-soft)',
-                          color: 'var(--accent-text)',
-                        }}
-                      >
-                        <Monitor className="w-3.5 h-3.5" />
-                      </div>
-                      <div>
-                        <div className="text-[12px] font-bold">
-                          هماهنگی با تم ویندوز
-                        </div>
-                        <div
-                          className="text-[10.5px] flex items-center gap-1.5"
-                          style={{ color: 'var(--text-subtle)' }}
-                        >
-                          <span>حالت فعلی: {winSchemeLabel}</span>
-                          <span>•</span>
-                          <span className="inline-flex items-center gap-1">
-                            رنگ تاکید:
-                            <span
-                              className="w-2.5 h-2.5 rounded-full inline-block border border-white/40"
-                              style={{ background: state.windowsTheme.accentColor }}
-                            />
-                            <span className="ltr-num text-[10px]">
-                              {state.windowsTheme.accentColor.toUpperCase()}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
-                    <MiniToggleCard
-                      label="پیروی از حالت روشن/تیره"
-                      sub={`ویندوز: ${winSchemeLabel}`}
-                      checked={draft.SyncWinScheme === 1}
-                      onToggle={() =>
-                        updateDraft(
-                          'SyncWinScheme',
-                          draft.SyncWinScheme === 1 ? 0 : 1,
-                        )
-                      }
-                    />
-                    <MiniToggleCard
-                      label="پیروی از رنگ تاکید"
-                      sub="DWM Accent Color"
-                      checked={draft.SyncWinAccent === 1}
-                      swatch={state.windowsTheme.accentColor}
-                      onToggle={() =>
-                        updateDraft(
-                          'SyncWinAccent',
-                          draft.SyncWinAccent === 1 ? 0 : 1,
-                        )
-                      }
-                    />
-                  </div>
-
-                  {/* Manual Light/Dark selector when scheme sync is off */}
-                  {draft.SyncWinScheme === 0 && (
-                    <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
-                      <span
-                        className="text-[11px] font-medium"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        حالت رنگ دلخواه:
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {[
-                          { id: 'dark' as const, label: 'تیره', icon: Moon },
-                          { id: 'light' as const, label: 'روشن', icon: Sun },
-                        ].map((m) => {
-                          const Icon = m.icon;
-                          const active = draft.ColorScheme === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => updateDraft('ColorScheme', m.id)}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors"
-                              style={{
-                                background: active
-                                  ? 'var(--accent-soft)'
-                                  : 'transparent',
-                                color: active
-                                  ? 'var(--accent-text)'
-                                  : 'var(--text-muted)',
-                                border: active
-                                  ? '1px solid var(--accent-ring)'
-                                  : '1px solid var(--border-subtle)',
-                              }}
-                            >
-                              <Icon className="w-3 h-3" />
-                              {m.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </section>
-
-                {/* Popup Theme Gallery */}
-                <section>
-                  <div className="flex items-center justify-between mb-2">
-                    <h2 className="text-[12px] font-bold">تم پاپ‌آپ</h2>
-                    <span
-                      className="text-[10.5px]"
-                      style={{ color: 'var(--text-subtle)' }}
+            <div className="space-y-3.5 animate-fade-slide">
+              {/* Windows Theme Sync Card */}
+              <section
+                className="p-3 rounded-[14px] space-y-2.5"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-7 h-7 rounded-[9px] flex items-center justify-center"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                      }}
                     >
-                      {THEME_PRESETS.find((t) => t.id === draft.PopupTheme)?.name}
-                    </span>
+                      <Monitor className="w-3.5 h-3.5" />
+                    </div>
+                    <div>
+                      <div className="text-[12px] font-bold">
+                        هماهنگی با تم ویندوز
+                      </div>
+                      <div
+                        className="text-[10.5px] flex items-center gap-1.5"
+                        style={{ color: 'var(--text-subtle)' }}
+                      >
+                        <span>حالت فعلی: {winSchemeLabel}</span>
+                        <span>•</span>
+                        <span className="inline-flex items-center gap-1">
+                          رنگ اصلی ویندوز:
+                          <span
+                            className="w-2.5 h-2.5 rounded-full inline-block border border-white/40"
+                            style={{ background: state.windowsTheme.accentColor }}
+                          />
+                          <span className="ltr-num text-[10px]">
+                            {state.windowsTheme.accentColor.toUpperCase()}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {THEME_PRESETS.map((preset) => {
-                      const active = draft.PopupTheme === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() =>
-                            updateDraft('PopupTheme', preset.id as PopupThemeId)
-                          }
-                          className="flex items-center gap-2.5 p-2 rounded-[11px] text-right transition-all cursor-pointer"
-                          style={{
-                            background: active
-                              ? 'var(--accent-soft)'
-                              : 'var(--tile-bg)',
-                            border: active
-                              ? '1px solid var(--accent-ring)'
-                              : '1px solid var(--border-subtle)',
-                          }}
-                        >
-                          <div
-                            className="w-7 h-7 rounded-[8px] shrink-0 flex items-center justify-center shadow-sm"
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <MiniToggleCard
+                    label="پیروی از حالت روشن/تیره"
+                    sub={`ویندوز: ${winSchemeLabel}`}
+                    checked={draft.SyncWinScheme === 1}
+                    onToggle={() =>
+                      updateDraft(
+                        'SyncWinScheme',
+                        draft.SyncWinScheme === 1 ? 0 : 1,
+                      )
+                    }
+                  />
+                  <MiniToggleCard
+                    label="پیروی از رنگ اصلی ویندوز"
+                    sub="رنگ‌بندی انتخابی در تنظیمات ویندوز"
+                    checked={draft.SyncWinAccent === 1}
+                    swatch={state.windowsTheme.accentColor}
+                    onToggle={() =>
+                      updateDraft(
+                        'SyncWinAccent',
+                        draft.SyncWinAccent === 1 ? 0 : 1,
+                      )
+                    }
+                  />
+                </div>
+
+                {/* Manual Light/Dark selector when scheme sync is off */}
+                {draft.SyncWinScheme === 0 && (
+                  <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+                    <span
+                      className="text-[11px] font-medium"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      حالت رنگ دلخواه:
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[
+                        { id: 'dark' as const, label: 'تیره', icon: Moon },
+                        { id: 'light' as const, label: 'روشن', icon: Sun },
+                      ].map((m) => {
+                        const Icon = m.icon;
+                        const active = draft.ColorScheme === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => updateDraft('ColorScheme', m.id)}
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors"
                             style={{
-                              background: `linear-gradient(135deg, ${preset.swatchGradient[0]}, ${preset.swatchGradient[1]})`,
+                              background: active
+                                ? 'var(--accent-soft)'
+                                : 'transparent',
+                              color: active
+                                ? 'var(--accent-text)'
+                                : 'var(--text-muted)',
+                              border: active
+                                ? '1px solid var(--accent-ring)'
+                                : '1px solid var(--border-subtle)',
                             }}
                           >
-                            {active && (
-                              <Check className="w-3.5 h-3.5 text-white drop-shadow" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[11.5px] font-semibold truncate">
-                              {preset.name}
-                            </div>
-                            <div
-                              className="text-[9.5px] truncate"
-                              style={{ color: 'var(--text-subtle)' }}
-                            >
-                              {preset.subtitle}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                            <Icon className="w-3 h-3" />
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </section>
+                )}
+              </section>
 
-                {/* Tray Icon Style */}
-                <section>
-                  <h2 className="text-[12px] font-bold mb-2">
-                    ظاهر آیکون سینی سیستم (Tray)
-                  </h2>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {ICON_STYLES.map((st) => {
-                      const active = draft.IconStyle === st.key;
-                      return (
-                        <button
-                          key={st.key}
-                          type="button"
-                          onClick={() => updateDraft('IconStyle', st.key)}
-                          className="flex flex-col items-center gap-1.5 py-2 px-1.5 rounded-[11px] transition-all cursor-pointer"
+              {/* Popup Theme Gallery */}
+              <section>
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="text-[12px] font-bold">تم پاپ‌آپ</h2>
+                  <span
+                    className="text-[10.5px]"
+                    style={{ color: 'var(--text-subtle)' }}
+                  >
+                    {activeThemeLabel}
+                  </span>
+                </div>
+
+                {themeLocked && (
+                  <div
+                    className="mb-2 px-2.5 py-1.5 rounded-[10px] text-[10.5px]"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent-text)',
+                      border: '1px solid var(--accent-ring)',
+                    }}
+                  >
+                    برای تغییر یا شخصی‌سازی تم پاپ‌آپ، گزینه «پیروی از رنگ اصلی ویندوز» را خاموش کنید.
+                  </div>
+                )}
+
+                <div
+                  className={`grid grid-cols-2 gap-1.5 transition-opacity ${
+                    themeLocked ? 'opacity-45' : ''
+                  }`}
+                >
+                  {THEME_PRESETS.map((preset) => {
+                    const active = !themeLocked && draft.PopupTheme === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={themeLocked}
+                        onClick={() =>
+                          updateDraft('PopupTheme', preset.id as PopupThemeId)
+                        }
+                        className={`flex items-center gap-2.5 p-2 rounded-[11px] text-right transition-all ${
+                          themeLocked ? 'cursor-not-allowed' : 'cursor-pointer'
+                        }`}
+                        style={{
+                          background: active
+                            ? 'var(--accent-soft)'
+                            : 'var(--tile-bg)',
+                          border: active
+                            ? '1px solid var(--accent-ring)'
+                            : '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <div
+                          className="w-7 h-7 rounded-[8px] shrink-0 flex items-center justify-center shadow-sm"
                           style={{
-                            background: active
-                              ? 'var(--accent-soft)'
-                              : 'var(--tile-bg)',
-                            border: active
-                              ? '1px solid var(--accent-ring)'
-                              : '1px solid var(--border-subtle)',
+                            background: `linear-gradient(135deg, ${preset.swatchGradient[0]}, ${preset.swatchGradient[1]})`,
                           }}
                         >
+                          {active && (
+                            <Check className="w-3.5 h-3.5 text-white drop-shadow" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold truncate">
+                            {preset.name}
+                          </div>
+                          <div
+                            className="text-[9.5px] truncate"
+                            style={{ color: 'var(--text-subtle)' }}
+                          >
+                            {preset.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {/* Custom / Personalization Theme Card */}
+                  <button
+                    type="button"
+                    disabled={themeLocked}
+                    onClick={() => {
+                      updateDraft('PopupTheme', 'custom');
+                      setCustomThemeModalOpen(true);
+                    }}
+                    className={`flex items-center gap-2.5 p-2 rounded-[11px] text-right transition-all ${
+                      themeLocked ? 'cursor-not-allowed' : 'cursor-pointer'
+                    }`}
+                    style={{
+                      background:
+                        !themeLocked && draft.PopupTheme === 'custom'
+                          ? 'var(--accent-soft)'
+                          : 'var(--tile-bg)',
+                      border:
+                        !themeLocked && draft.PopupTheme === 'custom'
+                          ? '1px solid var(--accent-ring)'
+                          : '1px dashed var(--border)',
+                    }}
+                  >
+                    <div
+                      className="w-7 h-7 rounded-[8px] shrink-0 flex items-center justify-center shadow-sm"
+                      style={{
+                        background: `linear-gradient(135deg, ${draft.CustomAccent}, ${draft.CustomBg})`,
+                        border: `1px solid ${draft.CustomBorder}`,
+                      }}
+                    >
+                      <Paintbrush className="w-3.5 h-3.5 text-white drop-shadow" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-semibold truncate">
+                        شخصی‌سازی
+                      </div>
+                      <div
+                        className="text-[9.5px] truncate"
+                        style={{ color: 'var(--text-subtle)' }}
+                      >
+                        انتخاب دستی رنگ‌های پاپ‌آپ
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </section>
+
+              {/* Taskbar Icon Section */}
+              <section
+                className="p-3 rounded-[14px] space-y-2.5"
+                style={{
+                  background: 'var(--tile-bg)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[12px] font-bold">آیکون نوار وظیفه</h2>
+                  {draft.IconStyle === 'custom' && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomIconModalOpen(true)}
+                      className="text-[10.5px] font-semibold px-2 py-0.5 rounded-[7px] cursor-pointer transition-opacity hover:opacity-90"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                        border: '1px solid var(--accent-ring)',
+                      }}
+                    >
+                      ویرایش سفارشی
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-5 gap-1.5">
+                  {ICON_STYLES.map((st) => {
+                    const active = draft.IconStyle === st.key;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => {
+                          updateDraft('IconStyle', st.key);
+                          if (st.key === 'custom') {
+                            setCustomIconModalOpen(true);
+                          }
+                        }}
+                        className="flex flex-col items-center gap-1.5 py-2 px-1 rounded-[11px] transition-all cursor-pointer"
+                        style={{
+                          background: active
+                            ? 'var(--accent-soft)'
+                            : 'var(--bg-elevated)',
+                          border: active
+                            ? '1px solid var(--accent-ring)'
+                            : '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        {st.key === 'custom' ? (
+                          <div
+                            className="w-7 h-7 flex items-center justify-center overflow-hidden"
+                            style={{
+                              background:
+                                draft.IconBgShape === 'none'
+                                  ? 'transparent'
+                                  : draft.IconBgColor,
+                              color: draft.IconTextColor,
+                              borderRadius:
+                                draft.IconBgShape === 'circle'
+                                  ? '9999px'
+                                  : draft.IconBgShape === 'rounded'
+                                    ? `${Math.round((draft.IconBgRadius / 100) * 28)}px`
+                                    : '0px',
+                              border:
+                                draft.IconBgShape !== 'none' &&
+                                draft.IconBorderEnabled === 1
+                                  ? `1.5px solid ${draft.IconBorderColor}`
+                                  : draft.IconBgShape === 'none'
+                                    ? '1px dashed var(--border)'
+                                    : 'none',
+                              fontWeight: draft.IconBold === 1 ? 700 : 400,
+                              fontFamily: draft.IconFont,
+                              fontSize: `${Math.max(8, Math.round(13 * (draft.IconTextScale / 100)))}px`,
+                            }}
+                          >
+                            <span className="leading-none truncate max-w-full px-0.5">
+                              {customIconDisplay}
+                            </span>
+                          </div>
+                        ) : (
                           <div
                             className="w-7 h-7 rounded-[7px] flex items-center justify-center text-[13px] font-bold"
                             style={{
@@ -436,53 +650,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               border: '1px solid var(--border)',
                             }}
                           >
-                            {toPersianDigits(state.calendar.shamsi.day)}
+                            {formattedDay}
                           </div>
-                          <span className="text-[10.5px] font-semibold">
-                            {st.label}
-                          </span>
+                        )}
+                        <span className="text-[10.5px] font-semibold whitespace-nowrap">
+                          {st.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Digits selector (applies to all icon styles) */}
+                <div
+                  className="flex items-center justify-between gap-2 pt-2"
+                  style={{ borderTop: '1px solid var(--border-subtle)' }}
+                >
+                  <span
+                    className="text-[11px] font-medium"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    نوع ارقام آیکون:
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {DIGIT_OPTIONS.map((opt) => {
+                      const active = draft.IconDigits === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => updateDraft('IconDigits', opt.key)}
+                          className="px-2.5 py-1 rounded-[8px] text-[10.5px] font-semibold cursor-pointer transition-colors"
+                          style={{
+                            background: active
+                              ? 'var(--accent-soft)'
+                              : 'var(--bg-elevated)',
+                            color: active
+                              ? 'var(--accent-text)'
+                              : 'var(--text-muted)',
+                            border: active
+                              ? '1px solid var(--accent-ring)'
+                              : '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          {opt.label} ({opt.sample})
                         </button>
                       );
                     })}
                   </div>
-                </section>
-              </div>
-
-              {/* Right Column: Live Preview */}
-              <div className="sticky top-0 space-y-2">
-                <div
-                  className="text-[11px] font-semibold px-1"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  پیش‌نمایش زنده
                 </div>
-                <MiniPopupPreview
-                  theme={liveTheme}
-                  calendar={state.calendar}
-                  city={
-                    state.cities.find((c) => c.index === draft.CityIndex) ??
-                    state.cities[0] ?? {
-                      index: 1,
-                      name: 'تهران',
-                      lat: 35.6892,
-                      lon: 51.389,
-                      tz: 3.5,
-                    }
-                  }
-                  config={draft}
-                />
-                <div
-                  className="text-[10px] leading-relaxed px-2.5 py-2 rounded-[10px]"
-                  style={{
-                    background: 'var(--tile-bg)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-subtle)',
-                  }}
-                >
-                  با تغییر تم یا رنگ تاکید ویندوز، ظاهر پاپ‌آپ و نشان آیکون تری
-                  بلافاصله هماهنگ می‌شوند.
-                </div>
-              </div>
+              </section>
             </div>
           )}
 
@@ -1203,6 +1420,438 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </div>
         </footer>
+        {/* Internal Modal: Custom Popup Theme */}
+        {customThemeModalOpen && (
+          <InternalModal
+            title="شخصی‌سازی تم پاپ‌آپ"
+            subtitle="تغییرات به صورت زنده روی پاپ‌آپ باز نمایش داده می‌شوند"
+            onClose={() => setCustomThemeModalOpen(false)}
+            footer={
+              <div className="flex items-center justify-between w-full gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => updateDraftMany(CUSTOM_DARK_PALETTE)}
+                    className="px-2.5 py-1 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    الگوی تیره
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateDraftMany(CUSTOM_LIGHT_PALETTE)}
+                    className="px-2.5 py-1 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    الگوی روشن
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomThemeModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-[9px] text-[11.5px] font-bold cursor-pointer"
+                  style={{
+                    background: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                  }}
+                >
+                  تایید و بستن
+                </button>
+              </div>
+            }
+          >
+            <div className="grid grid-cols-2 gap-2.5">
+              <ColorField
+                label="رنگ اصلی"
+                value={draft.CustomAccent}
+                onChange={(v) => updateDraft('CustomAccent', v)}
+              />
+              <ColorField
+                label="پس‌زمینه پاپ‌آپ"
+                value={draft.CustomBg}
+                onChange={(v) => updateDraft('CustomBg', v)}
+              />
+              <ColorField
+                label="پس‌زمینه سرصفحه"
+                value={draft.CustomHeaderBg}
+                onChange={(v) => updateDraft('CustomHeaderBg', v)}
+              />
+              <ColorField
+                label="رنگ متن اصلی"
+                value={draft.CustomText}
+                onChange={(v) => updateDraft('CustomText', v)}
+              />
+              <ColorField
+                label="رنگ متن فرعی"
+                value={draft.CustomMutedText}
+                onChange={(v) => updateDraft('CustomMutedText', v)}
+              />
+              <ColorField
+                label="پس‌زمینه کارت‌ها"
+                value={draft.CustomTileBg}
+                onChange={(v) => updateDraft('CustomTileBg', v)}
+              />
+              <ColorField
+                label="رنگ حاشیه"
+                value={draft.CustomBorder}
+                onChange={(v) => updateDraft('CustomBorder', v)}
+              />
+            </div>
+          </InternalModal>
+        )}
+
+        {/* Internal Modal: Custom Taskbar Icon */}
+        {customIconModalOpen && (
+          <InternalModal
+            title="شخصی‌سازی آیکون نوار وظیفه"
+            subtitle="تنظیم متن، رنگ، فونت، اندازه و پس‌زمینه آیکون"
+            onClose={() => setCustomIconModalOpen(false)}
+            footer={
+              <div className="flex items-center justify-between w-full gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateDraftMany(DEFAULT_CUSTOM_ICON)}
+                  className="px-2.5 py-1 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  بازنشانی پیش‌فرض
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomIconModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-[9px] text-[11.5px] font-bold cursor-pointer"
+                  style={{
+                    background: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                  }}
+                >
+                  تایید و بستن
+                </button>
+              </div>
+            }
+          >
+            <div className="space-y-3">
+              {/* Dual dark/light taskbar preview chips */}
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'روی نوار وظیفه تیره', bg: '#1F2937', fg: '#D1D5DB' },
+                  { label: 'روی نوار وظیفه روشن', bg: '#E5E7EB', fg: '#374151' },
+                ].map((bar) => (
+                  <div
+                    key={bar.label}
+                    className="flex items-center justify-between px-3 py-2 rounded-[10px]"
+                    style={{
+                      background: bar.bg,
+                      color: bar.fg,
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <span className="text-[10px] font-medium">{bar.label}</span>
+                    <div
+                      className="w-8 h-8 flex items-center justify-center overflow-hidden"
+                      style={{
+                        background:
+                          draft.IconBgShape === 'none'
+                            ? 'transparent'
+                            : draft.IconBgColor,
+                        color: draft.IconTextColor,
+                        borderRadius:
+                          draft.IconBgShape === 'circle'
+                            ? '9999px'
+                            : draft.IconBgShape === 'rounded'
+                              ? `${Math.round((draft.IconBgRadius / 100) * 32)}px`
+                              : '0px',
+                        border:
+                          draft.IconBgShape !== 'none' &&
+                          draft.IconBorderEnabled === 1
+                            ? `2px solid ${draft.IconBorderColor}`
+                            : 'none',
+                        fontWeight: draft.IconBold === 1 ? 700 : 400,
+                        fontFamily: draft.IconFont,
+                        fontSize: `${Math.max(9, Math.round(18 * (draft.IconTextScale / 100)))}px`,
+                      }}
+                    >
+                      <span className="leading-none">{customIconDisplay}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Text & Digits */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    className="text-[10.5px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    متن دلخواه (خالی = روز جاری)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={draft.IconCustomText}
+                    placeholder={formattedDay}
+                    onChange={(e) =>
+                      updateDraft('IconCustomText', e.target.value.slice(0, 4))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-[9px] text-[12px] font-medium outline-none"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label
+                    className="text-[10.5px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    نوع ارقام
+                  </label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {DIGIT_OPTIONS.map((opt) => {
+                      const active = draft.IconDigits === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => updateDraft('IconDigits', opt.key)}
+                          className="py-1.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
+                          style={{
+                            background: active
+                              ? 'var(--accent)'
+                              : 'var(--bg-elevated)',
+                            color: active
+                              ? 'var(--accent-fg)'
+                              : 'var(--text)',
+                            border: active
+                              ? '1px solid transparent'
+                              : '1px solid var(--border)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Font, Bold, Size */}
+              <div className="grid grid-cols-[1fr_auto_1fr] gap-2.5 items-end">
+                <div>
+                  <label
+                    className="text-[10.5px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    فونت
+                  </label>
+                  <select
+                    value={draft.IconFont}
+                    onChange={(e) =>
+                      updateDraft('IconFont', e.target.value as IconFont)
+                    }
+                    className="w-full px-2 py-1.5 rounded-[9px] text-[11.5px] font-medium outline-none cursor-pointer"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {ICON_FONTS.map((f) => (
+                      <option
+                        key={f}
+                        value={f}
+                        style={{
+                          background:
+                            liveTheme.scheme === 'dark' ? '#1E222A' : '#FFFFFF',
+                          color:
+                            liveTheme.scheme === 'dark' ? '#F3F4F6' : '#0F172A',
+                        }}
+                      >
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateDraft('IconBold', draft.IconBold === 1 ? 0 : 1)
+                  }
+                  className="px-3 py-1.5 rounded-[9px] text-[11.5px] font-bold cursor-pointer h-[34px]"
+                  style={{
+                    background:
+                      draft.IconBold === 1
+                        ? 'var(--accent)'
+                        : 'var(--bg-elevated)',
+                    color:
+                      draft.IconBold === 1 ? 'var(--accent-fg)' : 'var(--text)',
+                    border:
+                      draft.IconBold === 1
+                        ? '1px solid transparent'
+                        : '1px solid var(--border)',
+                  }}
+                >
+                  ضخیم
+                </button>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span
+                      className="text-[10.5px] font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      اندازه متن
+                    </span>
+                    <span
+                      className="text-[10px] ltr-num font-bold"
+                      style={{ color: 'var(--accent-text)' }}
+                    >
+                      {draft.IconTextScale}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={100}
+                    step={2}
+                    value={draft.IconTextScale}
+                    onChange={(e) =>
+                      updateDraft('IconTextScale', Number(e.target.value))
+                    }
+                    className="w-full accent-[var(--accent)] cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Text color & Background shape */}
+              <div className="grid grid-cols-2 gap-2.5 items-end">
+                <ColorField
+                  label="رنگ متن"
+                  value={draft.IconTextColor}
+                  onChange={(v) => updateDraft('IconTextColor', v)}
+                />
+                <div>
+                  <label
+                    className="text-[10.5px] font-semibold block mb-1"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    شکل پس‌زمینه
+                  </label>
+                  <div className="grid grid-cols-4 gap-1">
+                    {BG_SHAPE_OPTIONS.map((opt) => {
+                      const active = draft.IconBgShape === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => updateDraft('IconBgShape', opt.key)}
+                          className="py-1.5 rounded-[8px] text-[10px] font-semibold cursor-pointer"
+                          style={{
+                            background: active
+                              ? 'var(--accent)'
+                              : 'var(--bg-elevated)',
+                            color: active
+                              ? 'var(--accent-fg)'
+                              : 'var(--text)',
+                            border: active
+                              ? '1px solid transparent'
+                              : '1px solid var(--border)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Background options */}
+              {draft.IconBgShape !== 'none' && (
+                <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="grid grid-cols-2 gap-2.5 items-end">
+                    <ColorField
+                      label="رنگ پس‌زمینه"
+                      value={draft.IconBgColor}
+                      onChange={(v) => updateDraft('IconBgColor', v)}
+                    />
+                    {draft.IconBgShape === 'rounded' && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <span
+                            className="text-[10.5px] font-semibold"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            گردی گوشه
+                          </span>
+                          <span
+                            className="text-[10px] ltr-num font-bold"
+                            style={{ color: 'var(--accent-text)' }}
+                          >
+                            {draft.IconBgRadius}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={50}
+                          step={1}
+                          value={draft.IconBgRadius}
+                          onChange={(e) =>
+                            updateDraft('IconBgRadius', Number(e.target.value))
+                          }
+                          className="w-full accent-[var(--accent)] cursor-pointer"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 items-center">
+                    <div className="flex items-center justify-between px-2.5 py-2 rounded-[10px]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <span className="text-[11px] font-semibold">
+                        حاشیه دور آیکون
+                      </span>
+                      <ToggleSwitch
+                        checked={draft.IconBorderEnabled === 1}
+                        onToggle={() =>
+                          updateDraft(
+                            'IconBorderEnabled',
+                            draft.IconBorderEnabled === 1 ? 0 : 1,
+                          )
+                        }
+                      />
+                    </div>
+                    {draft.IconBorderEnabled === 1 && (
+                      <ColorField
+                        label="رنگ حاشیه"
+                        value={draft.IconBorderColor}
+                        onChange={(v) => updateDraft('IconBorderColor', v)}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </InternalModal>
+        )}
       </div>
     </div>
   );
@@ -1261,6 +1910,134 @@ const ToggleRow: React.FC<{
     <ToggleSwitch checked={checked} onToggle={onToggle} />
   </div>
 );
+
+const InternalModal: React.FC<{
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  footer: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ title, subtitle, onClose, footer, children }) => (
+  <div
+    className="absolute inset-0 z-50 flex items-center justify-center p-4"
+    style={{
+      background: 'rgba(0, 0, 0, 0.52)',
+      backdropFilter: 'blur(6px)',
+    }}
+    onMouseDown={(e) => {
+      if (e.target === e.currentTarget) onClose();
+    }}
+  >
+    <div
+      className="w-full max-w-[490px] max-h-full flex flex-col rounded-[16px] overflow-hidden animate-fade-slide shadow-2xl"
+      style={{
+        background: 'var(--bg)',
+        border: '1px solid var(--border)',
+        color: 'var(--text)',
+      }}
+    >
+      <div
+        className="px-4 py-2.5 flex items-center justify-between shrink-0"
+        style={{
+          background: 'var(--bg-header)',
+          borderBottom: '1px solid var(--border-subtle)',
+        }}
+      >
+        <div>
+          <h3 className="text-[12.5px] font-bold leading-tight">{title}</h3>
+          {subtitle && (
+            <p
+              className="text-[10px] mt-0.5"
+              style={{ color: 'var(--text-subtle)' }}
+            >
+              {subtitle}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          title="بستن"
+          className="w-7 h-7 rounded-[8px] flex items-center justify-center cursor-pointer hover:bg-rose-500/15 hover:text-rose-500 transition-colors"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="p-3.5 overflow-y-auto calentray-scroll flex-1">
+        {children}
+      </div>
+      <div
+        className="px-4 py-2.5 shrink-0 flex items-center"
+        style={{
+          background: 'var(--bg-header)',
+          borderTop: '1px solid var(--border-subtle)',
+        }}
+      >
+        {footer}
+      </div>
+    </div>
+  </div>
+);
+
+const ColorField: React.FC<{
+  label: string;
+  value: string;
+  onChange: (hex: string) => void;
+}> = ({ label, value, onChange }) => {
+  const [text, setText] = useState(value.toUpperCase());
+
+  useEffect(() => {
+    setText(value.toUpperCase());
+  }, [value]);
+
+  const safeColor = HEX_COLOR_RE.test(value) ? value : '#0F766E';
+
+  return (
+    <div>
+      <label
+        className="text-[10.5px] font-semibold block mb-1"
+        style={{ color: 'var(--text-muted)' }}
+      >
+        {label}
+      </label>
+      <div
+        className="flex items-center gap-1.5 px-2 py-1 rounded-[9px]"
+        style={{
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border)',
+        }}
+      >
+        <input
+          type="color"
+          value={safeColor}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          className="w-6 h-6 rounded-[6px] border-0 bg-transparent p-0 cursor-pointer shrink-0"
+        />
+        <input
+          type="text"
+          dir="ltr"
+          maxLength={7}
+          value={text}
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            setText(raw.toUpperCase());
+            if (HEX_COLOR_RE.test(raw)) {
+              onChange(raw.toUpperCase());
+            }
+          }}
+          onBlur={() => {
+            if (!HEX_COLOR_RE.test(text)) {
+              setText(value.toUpperCase());
+            }
+          }}
+          className="w-full bg-transparent text-[11.5px] font-mono outline-none"
+          style={{ color: 'var(--text)' }}
+        />
+      </div>
+    </div>
+  );
+};
 
 const MiniToggleCard: React.FC<{
   label: string;

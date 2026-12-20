@@ -479,13 +479,24 @@ export interface ResolvedTheme {
 export function resolveTheme(
   config: Pick<
     AppConfig,
-    'PopupTheme' | 'SyncWinScheme' | 'SyncWinAccent' | 'ColorScheme' | 'CustomAccent'
+    | 'PopupTheme'
+    | 'SyncWinScheme'
+    | 'SyncWinAccent'
+    | 'ColorScheme'
+    | 'CustomAccent'
+    | 'CustomBg'
+    | 'CustomHeaderBg'
+    | 'CustomText'
+    | 'CustomMutedText'
+    | 'CustomTileBg'
+    | 'CustomBorder'
   >,
   win: WindowsTheme,
 ): ResolvedTheme {
-  const preset = getThemePreset(config.PopupTheme);
   const usingWinScheme = config.SyncWinScheme === 1;
   const usingWinAccent = config.SyncWinAccent === 1;
+  const useCustom = !usingWinAccent && config.PopupTheme === 'custom';
+  const preset = getThemePreset(useCustom ? 'fluent' : config.PopupTheme);
 
   const scheme: 'light' | 'dark' = usingWinScheme
     ? win.appsUseLightTheme
@@ -497,19 +508,21 @@ export function resolveTheme(
 
   const baseAccent = usingWinAccent
     ? win.accentColor || preset.accentLight
-    : scheme === 'dark'
-      ? preset.accentDark
-      : preset.accentLight;
+    : useCustom
+      ? config.CustomAccent || '#0F766E'
+      : scheme === 'dark'
+        ? preset.accentDark
+        : preset.accentLight;
 
-  const accent = usingWinAccent
-    ? baseAccent
-    : baseAccent;
+  const accent = baseAccent;
 
   const accentText = usingWinAccent
     ? adaptAccentForScheme(baseAccent, scheme)
-    : scheme === 'dark'
-      ? preset.accentDark
-      : preset.accentLight;
+    : useCustom
+      ? config.CustomAccent || '#0F766E'
+      : scheme === 'dark'
+        ? preset.accentDark
+        : preset.accentLight;
 
   const { r, g, b } = hexToRgb(accent);
   const textRgb = hexToRgb(accentText);
@@ -520,7 +533,24 @@ export function resolveTheme(
   const accentFgMuted =
     accentFg === '#FFFFFF' ? 'rgba(255,255,255,0.78)' : 'rgba(15,23,42,0.72)';
 
-  const surface = preset.surface[scheme];
+  const baseSurface = preset.surface[scheme];
+  const surface = useCustom
+    ? {
+        ...baseSurface,
+        bg: config.CustomBg || baseSurface.bg,
+        bgElevated: config.CustomTileBg || baseSurface.bgElevated,
+        bgHeader: config.CustomHeaderBg || baseSurface.bgHeader,
+        border: config.CustomBorder || baseSurface.border,
+        borderSubtle: config.CustomBorder || baseSurface.borderSubtle,
+        text: config.CustomText || baseSurface.text,
+        textMuted: config.CustomMutedText || baseSurface.textMuted,
+        textSubtle: config.CustomMutedText || baseSurface.textSubtle,
+        tileBg: config.CustomTileBg || baseSurface.tileBg,
+        headerText: config.CustomText || baseSurface.headerText,
+        headerMuted: config.CustomMutedText || baseSurface.headerMuted,
+        headerUseAccent: false,
+      }
+    : baseSurface;
   const accentSoft =
     scheme === 'dark'
       ? `rgba(${accentTextRgb}, 0.14)`
@@ -566,7 +596,14 @@ export function resolveTheme(
   };
 
   return {
-    preset,
+    preset: useCustom
+      ? {
+          ...preset,
+          id: 'custom',
+          name: 'شخصی‌سازی‌شده',
+          subtitle: 'رنگ‌بندی دستی',
+        }
+      : preset,
     scheme,
     accent,
     accentRaw: baseAccent,

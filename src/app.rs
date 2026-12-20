@@ -115,6 +115,7 @@ pub struct AppState {
     pub wv_data_dir: PathBuf,
 
     pub config: AppConfig,
+    pub preview_config: Option<AppConfig>,
     pub events: EventsState,
     pub win_theme: WindowsTheme,
     pub last_theme_sig: String,
@@ -155,6 +156,10 @@ pub struct AppState {
 
     deferred_queue: VecDeque<DeferredAction>,
     pub restarting: bool,
+}
+
+fn effective_config(st: &AppState) -> &AppConfig {
+    st.preview_config.as_ref().unwrap_or(&st.config)
 }
 
 fn with_app<R>(f: impl FnOnce(&Rc<RefCell<AppState>>) -> R) -> Option<R> {
@@ -229,6 +234,7 @@ pub fn run() {
             remote_events_path,
             wv_data_dir,
             config,
+            preview_config: None,
             events,
             win_theme,
             last_theme_sig,
@@ -378,18 +384,18 @@ fn drain_deferred_actions(state: &Rc<RefCell<AppState>>) {
 }
 
 fn add_or_update_tray_icon(state: &Rc<RefCell<AppState>>, add: bool) {
-    let (msg_hwnd, day, icon_style, accent_hex, sys_light, old_icon, already_added) = {
+    let (msg_hwnd, day, cfg, accent_hex, sys_light, old_icon, already_added) = {
         let st = state.borrow();
+        let cfg = effective_config(&st).clone();
         let now = Local::now();
         let jalali = gregorian_to_jalali(now.year(), now.month() as i32, now.day() as i32);
-        let accent = st
-            .config
+        let accent = cfg
             .active_accent_hex(st.win_theme.apps_use_light_theme, &st.win_theme.accent_color)
             .to_string();
         (
             st.msg_hwnd,
             jalali.day,
-            st.config.IconStyle.clone(),
+            cfg,
             accent,
             st.win_theme.system_uses_light_theme,
             st.current_hicon,
@@ -397,7 +403,7 @@ fn add_or_update_tray_icon(state: &Rc<RefCell<AppState>>, add: bool) {
         )
     };
 
-    let Some(new_icon) = render_day_hicon(day, &icon_style, &accent_hex, sys_light) else {
+    let Some(new_icon) = render_day_hicon(day, &cfg, &accent_hex, sys_light) else {
         return;
     };
 
@@ -498,8 +504,9 @@ fn apply_live_windows_theme(state: &Rc<RefCell<AppState>>) {
 fn update_window_chrome(state: &Rc<RefCell<AppState>>, is_popup: bool) {
     let (hwnd, wv, is_dark, bg_hex) = {
         let st = state.borrow();
-        let dark = st.config.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
-        let bg = st.config.active_base_bg_hex(st.win_theme.apps_use_light_theme);
+        let cfg = effective_config(&st);
+        let dark = cfg.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
+        let bg = cfg.active_base_bg_hex(st.win_theme.apps_use_light_theme).to_string();
         if is_popup {
             (st.popup_hwnd, st.popup_wv.clone(), dark, bg)
         } else {
@@ -510,7 +517,7 @@ fn update_window_chrome(state: &Rc<RefCell<AppState>>, is_popup: bool) {
         apply_modern_frame(hwnd, is_dark, is_popup);
     }
     if let Some(wv) = wv {
-        wv.set_bg_color(bg_hex);
+        wv.set_bg_color(&bg_hex);
     }
 }
 
@@ -574,8 +581,9 @@ fn ensure_popup_webview(state: &Rc<RefCell<AppState>>) {
             return;
         }
         st.popup_initializing = true;
-        let bg = st.config.active_base_bg_hex(st.win_theme.apps_use_light_theme);
-        let dark = st.config.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
+        let cfg = effective_config(&st);
+        let bg = cfg.active_base_bg_hex(st.win_theme.apps_use_light_theme).to_string();
+        let dark = cfg.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
         (st.popup_hwnd, bg, st.popup_logical_w, st.popup_logical_h, dark)
     };
 
@@ -615,7 +623,7 @@ fn ensure_popup_webview(state: &Rc<RefCell<AppState>>) {
             &env,
             popup_hwnd,
             "popup",
-            bg_hex,
+            &bg_hex,
             crate::webview::WebViewCallbacks {
                 on_message: Box::new(move |raw| handle_web_message(&st_msg, "popup", &raw)),
                 on_process_failed: Box::new(move |browser_exit| {
@@ -671,14 +679,14 @@ fn reset_popup_webview(state: &Rc<RefCell<AppState>>, reset_env: bool) {
 
 fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
     cancel_pending_hover(state);
-    hide_popup(state);
 
-    let (already_visible, hwnd, alive, ready, wv_opt, is_dark, bg_hex) = {
+    let (already_visible, hwnd, alive, ready, wv_opt, is_dark, bg_hex, popup_vis) = {
         let mut st = state.borrow_mut();
         st.settings_tab = tab.to_string();
         let alive = st.settings_wv.as_ref().map(|w| w.is_alive()).unwrap_or(false);
-        let dark = st.config.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
-        let bg = st.config.active_base_bg_hex(st.win_theme.apps_use_light_theme);
+        let cfg = effective_config(&st);
+        let dark = cfg.active_scheme(st.win_theme.apps_use_light_theme) == "dark";
+        let bg = cfg.active_base_bg_hex(st.win_theme.apps_use_light_theme).to_string();
         (
             st.settings_visible,
             st.settings_hwnd,
@@ -687,11 +695,15 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
             st.settings_wv.clone(),
             dark,
             bg,
+            st.popup_visible,
         )
     };
 
     if already_visible && !hwnd.is_invalid() {
         if alive {
+            if !popup_vis {
+                show_popup_near_tray(state);
+            }
             unsafe {
                 let _ = ShowWindow(hwnd, SW_SHOW);
                 let _ = SetForegroundWindow(hwnd);
@@ -730,10 +742,11 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
             };
             let dpi = get_window_dpi(h);
             let scale = dpi as f64 / 96.0;
-            center_window_on_mouse_monitor(
+            position_settings_window(
                 h,
                 (SETTINGS_LOGICAL_W as f64 * scale).ceil() as i32,
                 (SETTINGS_LOGICAL_H as f64 * scale).ceil() as i32,
+                st.popup_rect,
             );
             apply_modern_frame(h, is_dark, false);
             st.settings_hwnd = h;
@@ -743,6 +756,9 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
         st.settings_retry_used = false;
         st.settings_hwnd
     };
+
+    // Keep the real popup open alongside Settings so changes preview live.
+    show_popup_near_tray(state);
 
     let st_env = state.clone();
     ensure_wv_env(state, move |env| {
@@ -754,7 +770,7 @@ fn create_settings_controller(
     state: &Rc<RefCell<AppState>>,
     env: &ICoreWebView2Environment,
     settings_hwnd: HWND,
-    bg_hex: &'static str,
+    bg_hex: String,
 ) {
     let st_msg = state.clone();
     let st_fail = state.clone();
@@ -766,7 +782,7 @@ fn create_settings_controller(
         env,
         settings_hwnd,
         "settings",
-        bg_hex,
+        &bg_hex.clone(),
         crate::webview::WebViewCallbacks {
             on_message: Box::new(move |raw| handle_web_message(&st_msg, "settings", &raw)),
             on_process_failed: Box::new(move |browser_exit| {
@@ -814,7 +830,7 @@ fn create_settings_controller(
                     let hwnd = st_retry.borrow().settings_hwnd;
                     let st_r2 = st_retry.clone();
                     ensure_wv_env(&st_retry, move |env2| {
-                        create_settings_controller(&st_r2, &env2, hwnd, bg_hex);
+                        create_settings_controller(&st_r2, &env2, hwnd, bg_hex.clone());
                     });
                 } else {
                     close_settings(&st_retry);
@@ -831,9 +847,9 @@ fn create_settings_controller(
 }
 
 fn resize_settings_to_logical(state: &Rc<RefCell<AppState>>) {
-    let (hwnd, wv) = {
+    let (hwnd, wv, popup_rect) = {
         let st = state.borrow();
-        (st.settings_hwnd, st.settings_wv.clone())
+        (st.settings_hwnd, st.settings_wv.clone(), st.popup_rect)
     };
     if hwnd.is_invalid() {
         return;
@@ -841,21 +857,22 @@ fn resize_settings_to_logical(state: &Rc<RefCell<AppState>>) {
     let scale = get_web_scale(wv.as_deref(), 0.0, hwnd);
     let sw = (SETTINGS_LOGICAL_W as f64 * scale).ceil() as i32;
     let sh = (SETTINGS_LOGICAL_H as f64 * scale).ceil() as i32;
-    center_window_on_mouse_monitor(hwnd, sw, sh);
+    position_settings_window(hwnd, sw, sh, popup_rect);
     if let Some(wv) = wv {
         wv.fill(hwnd);
     }
 }
 
 fn close_settings(state: &Rc<RefCell<AppState>>) {
-    let (wv, hwnd) = {
+    let (wv, hwnd, had_preview) = {
         let mut st = state.borrow_mut();
+        let had_preview = st.preview_config.take().is_some();
         st.settings_visible = false;
         st.settings_ready = false;
         let wv = st.settings_wv.take();
         let hwnd = st.settings_hwnd;
         st.settings_hwnd = HWND::default();
-        (wv, hwnd)
+        (wv, hwnd, had_preview)
     };
     if let Some(wv) = wv {
         wv.close();
@@ -867,10 +884,23 @@ fn close_settings(state: &Rc<RefCell<AppState>>) {
             }
         }
     }
+    if had_preview {
+        add_or_update_tray_icon(state, false);
+        update_window_chrome(state, true);
+        if state.borrow().popup_ready {
+            push_full_state(state, "popup");
+        }
+    }
+    hide_popup(state);
 }
 
 fn build_full_state_payload(state: &Rc<RefCell<AppState>>, view: &'static str) -> AppStatePayload {
     let st = state.borrow();
+    let cfg = if view == "popup" {
+        effective_config(&st)
+    } else {
+        &st.config
+    };
     let now = Local::now();
     let gy = now.year();
     let gm = now.month();
@@ -879,7 +909,7 @@ fn build_full_state_payload(state: &Rc<RefCell<AppState>>, view: &'static str) -
     let wd = now.weekday().num_days_from_sunday() + 1;
 
     let shamsi = gregorian_to_jalali(gy, gm as i32, gd as i32);
-    let hijri = gregorian_to_hijri(gy, gm as i32, gd as i32, st.config.HijriOffset);
+    let hijri = gregorian_to_hijri(gy, gm as i32, gd as i32, cfg.HijriOffset);
 
     let cities = CITIES
         .iter()
@@ -900,7 +930,7 @@ fn build_full_state_payload(state: &Rc<RefCell<AppState>>, view: &'static str) -
         nowMinutes: now.hour() * 60 + now.minute(),
         startupEnabled: startup::is_enabled(),
         customEventsCount: st.events.custom_count,
-        config: st.config.clone(),
+        config: cfg.clone(),
         windowsTheme: st.win_theme.to_payload(),
         calendar: CalendarPayload {
             gy,
@@ -1128,13 +1158,14 @@ fn handle_web_message(state: &Rc<RefCell<AppState>>, view_name: &'static str, ra
 
         "setQuickTheme" => {
             if let Some(patch) = msg.get("patch").and_then(Value::as_object) {
-                let ini_path = {
+                {
                     let mut st = state.borrow_mut();
                     st.config.apply_patch(patch);
+                    if let Some(ref mut prev) = st.preview_config {
+                        prev.apply_patch(patch);
+                    }
                     let _ = st.config.save(&st.ini_path);
-                    st.ini_path.clone()
-                };
-                let _ = ini_path;
+                }
                 update_window_chrome(state, true);
                 update_window_chrome(state, false);
                 add_or_update_tray_icon(state, false);
@@ -1144,10 +1175,28 @@ fn handle_web_message(state: &Rc<RefCell<AppState>>, view_name: &'static str, ra
             }
         }
 
+        "previewConfig" => {
+            if let Some(cfg_obj) = msg.get("config").and_then(Value::as_object) {
+                {
+                    let mut st = state.borrow_mut();
+                    let mut next = st.preview_config.clone().unwrap_or_else(|| st.config.clone());
+                    next.apply_patch(cfg_obj);
+                    st.preview_config = Some(next);
+                }
+                update_window_chrome(state, true);
+                update_window_chrome(state, false);
+                add_or_update_tray_icon(state, false);
+                if state.borrow().popup_ready {
+                    push_full_state(state, "popup");
+                }
+            }
+        }
+
         "saveConfig" => {
             if let Some(cfg_obj) = msg.get("config").and_then(Value::as_object) {
                 {
                     let mut st = state.borrow_mut();
+                    st.preview_config = None;
                     st.config.apply_patch(cfg_obj);
                     let _ = st.config.save(&st.ini_path);
                 }
@@ -1429,11 +1478,26 @@ fn get_monitor_rects(x: i32, y: i32) -> (i32, i32, i32, i32, i32, i32, i32, i32)
     }
 }
 
-fn center_window_on_mouse_monitor(hwnd: HWND, w: i32, h: i32) {
+fn position_settings_window(hwnd: HWND, w: i32, h: i32, popup_rect: RectBox) {
     let (mx, my) = get_cursor_pos();
     let (_, _, _, _, wl, wt, wr, wb) = get_monitor_rects(mx, my);
-    let px = wl + ((wr - wl - w) / 2);
-    let py = wt + ((wb - wt - h) / 2);
+    let mut px = wl + ((wr - wl - w) / 2);
+    let py = (wt + ((wb - wt - h) / 2)).clamp(wt + 8, (wb - h - 8).max(wt + 8));
+
+    if popup_rect.ok {
+        let gap = 16;
+        let overlaps_x = px < popup_rect.right && px + w > popup_rect.left;
+        let overlaps_y = py < popup_rect.bottom && py + h > popup_rect.top;
+        if overlaps_x && overlaps_y {
+            let candidate_left = popup_rect.left - w - gap;
+            if candidate_left >= wl + 8 {
+                px = candidate_left;
+            } else {
+                px = (popup_rect.right + gap).min(wr - w - 8).max(wl + 8);
+            }
+        }
+    }
+
     unsafe {
         let _ = SetWindowPos(
             hwnd,
@@ -1732,15 +1796,22 @@ unsafe extern "system" fn msg_wnd_proc(
                     }
                 }
                 TIMER_CHECK_HOVER_LEAVE => {
-                    let (vis, interacting, popup_rc, icon_rc, last_tick) = {
+                    let (vis, set_vis, interacting, popup_rc, icon_rc, last_tick) = {
                         let st = state.borrow();
-                        (st.popup_visible, st.popup_interacting, st.popup_rect, st.icon_rect, st.last_active_zone_ms)
+                        (
+                            st.popup_visible,
+                            st.settings_visible,
+                            st.popup_interacting,
+                            st.popup_rect,
+                            st.icon_rect,
+                            st.last_active_zone_ms,
+                        )
                     };
                     if !vis {
                         let _ = KillTimer(Some(hwnd), TIMER_CHECK_HOVER_LEAVE);
                         return;
                     }
-                    if interacting {
+                    if set_vis || interacting {
                         state.borrow_mut().last_active_zone_ms = tick_ms();
                         return;
                     }
@@ -1800,7 +1871,7 @@ unsafe extern "system" fn popup_wnd_proc(
         windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND => {
             let color: COLORREF = with_app(|state| {
                 let st = state.borrow();
-                hex_to_colorref(st.config.active_base_bg_hex(st.win_theme.apps_use_light_theme))
+                hex_to_colorref(effective_config(&st).active_base_bg_hex(st.win_theme.apps_use_light_theme))
             })
             .unwrap_or(COLORREF(0x0024_1E1C));
             let brush: HBRUSH = CreateSolidBrush(color);

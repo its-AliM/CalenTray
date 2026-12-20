@@ -141,14 +141,24 @@ fn read_accent_palette() -> Vec<String> {
 }
 
 pub fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
+    let (r, g, b, _) = parse_hex_rgba(hex);
+    (r, g, b)
+}
+
+pub fn parse_hex_rgba(hex: &str) -> (u8, u8, u8, u8) {
     let h = hex.trim_start_matches('#');
     if h.len() < 6 {
-        return (15, 118, 110);
+        return (15, 118, 110, 255);
     }
     let r = u8::from_str_radix(&h[0..2], 16).unwrap_or(15);
     let g = u8::from_str_radix(&h[2..4], 16).unwrap_or(118);
     let b = u8::from_str_radix(&h[4..6], 16).unwrap_or(110);
-    (r, g, b)
+    let a = if h.len() >= 8 {
+        u8::from_str_radix(&h[6..8], 16).unwrap_or(255)
+    } else {
+        255
+    };
+    (r, g, b, a)
 }
 
 pub fn hex_to_colorref(hex: &str) -> COLORREF {

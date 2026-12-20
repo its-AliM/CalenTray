@@ -42,6 +42,7 @@ import {
 import { THEME_PRESETS, resolveTheme } from '../themes';
 import { formatDigits, toPersianDigits } from '../utils';
 import { isWebView2, postToHost } from '../bridge';
+import { ColorField } from './ColorPicker';
 
 interface SettingsViewProps {
   state: AppState;
@@ -68,17 +69,25 @@ const ICON_STYLES: Array<{ key: IconStyle; label: string; desc: string }> = [
 ];
 
 const DIGIT_OPTIONS: Array<{ key: IconDigits; label: string; sample: string }> = [
-  { key: 'fa', label: 'فارسی', sample: '۲۸' },
+  { key: 'fa', label: 'فارسی / عربی', sample: '۲۸' },
   { key: 'en', label: 'انگلیسی', sample: '28' },
-  { key: 'ar', label: 'عربی', sample: '٢٨' },
 ];
 
 const BG_SHAPE_OPTIONS: Array<{ key: IconBgShape; label: string }> = [
   { key: 'none', label: 'بدون' },
-  { key: 'rounded', label: 'گردگوشه' },
-  { key: 'circle', label: 'دایره' },
   { key: 'square', label: 'مربع' },
+  { key: 'circle', label: 'دایره' },
 ];
+
+function weightLabel(w: number): string {
+  if (w <= 350) return 'نازک';
+  if (w <= 450) return 'معمولی';
+  if (w <= 550) return 'متوسط';
+  if (w <= 650) return 'نیمه‌ضخیم';
+  if (w <= 750) return 'ضخیم';
+  if (w <= 850) return 'خیلی ضخیم';
+  return 'سنگین';
+}
 
 const ICON_FONTS: IconFont[] = ['Segoe UI', 'Tahoma', 'Arial', 'Vazirmatn'];
 
@@ -106,17 +115,15 @@ const DEFAULT_CUSTOM_ICON: Partial<AppConfig> = {
   IconCustomText: '',
   IconDigits: 'fa',
   IconFont: 'Segoe UI',
-  IconBold: 1,
+  IconFontWeight: 600,
   IconTextScale: 90,
   IconTextColor: '#FFFFFF',
-  IconBgShape: 'rounded',
+  IconBgShape: 'square',
   IconBgColor: '#0F766E',
   IconBgRadius: 21,
   IconBorderEnabled: 0,
   IconBorderColor: '#FFFFFF',
 };
-
-const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   state,
@@ -520,13 +527,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                   >
                     <div
-                      className="w-7 h-7 rounded-[8px] shrink-0 flex items-center justify-center shadow-sm"
+                      className="relative w-7 h-7 rounded-[8px] overflow-hidden shrink-0 flex items-center justify-center shadow-sm"
                       style={{
-                        background: `linear-gradient(135deg, ${draft.CustomAccent}, ${draft.CustomBg})`,
+                        backgroundImage:
+                          'linear-gradient(45deg, rgba(148,163,184,0.35) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.35) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.35) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.35) 75%)',
+                        backgroundSize: '8px 8px',
+                        backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0',
                         border: `1px solid ${draft.CustomBorder}`,
                       }}
                     >
-                      <Paintbrush className="w-3.5 h-3.5 text-white drop-shadow" />
+                      <span
+                        className="absolute inset-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${draft.CustomAccent}, ${draft.CustomBg})`,
+                        }}
+                      />
+                      <Paintbrush className="relative z-10 w-3.5 h-3.5 text-white drop-shadow" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-semibold truncate">
@@ -604,7 +620,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               borderRadius:
                                 draft.IconBgShape === 'circle'
                                   ? '9999px'
-                                  : draft.IconBgShape === 'rounded'
+                                  : draft.IconBgShape === 'square'
                                     ? `${Math.round((draft.IconBgRadius / 100) * 28)}px`
                                     : '0px',
                               border:
@@ -614,7 +630,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                   : draft.IconBgShape === 'none'
                                     ? '1px dashed var(--border)'
                                     : 'none',
-                              fontWeight: draft.IconBold === 1 ? 700 : 400,
+                              fontWeight: draft.IconFontWeight,
                               fontFamily: draft.IconFont,
                               fontSize: `${Math.max(8, Math.round(13 * (draft.IconTextScale / 100)))}px`,
                             }}
@@ -674,7 +690,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </span>
                   <div className="flex items-center gap-1">
                     {DIGIT_OPTIONS.map((opt) => {
-                      const active = draft.IconDigits === opt.key;
+                      const active =
+                        opt.key === 'en'
+                          ? draft.IconDigits === 'en'
+                          : draft.IconDigits !== 'en';
                       return (
                         <button
                           key={opt.key}
@@ -1424,7 +1443,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {customThemeModalOpen && (
           <InternalModal
             title="شخصی‌سازی تم پاپ‌آپ"
-            subtitle="تغییرات به صورت زنده روی پاپ‌آپ باز نمایش داده می‌شوند"
+            subtitle="برای مشاهده زنده تغییرات، روی آیکون نوار وظیفه هاور کنید"
             onClose={() => setCustomThemeModalOpen(false)}
             footer={
               <div className="flex items-center justify-between w-full gap-2">
@@ -1567,7 +1586,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         borderRadius:
                           draft.IconBgShape === 'circle'
                             ? '9999px'
-                            : draft.IconBgShape === 'rounded'
+                            : draft.IconBgShape === 'square'
                               ? `${Math.round((draft.IconBgRadius / 100) * 32)}px`
                               : '0px',
                         border:
@@ -1575,7 +1594,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           draft.IconBorderEnabled === 1
                             ? `2px solid ${draft.IconBorderColor}`
                             : 'none',
-                        fontWeight: draft.IconBold === 1 ? 700 : 400,
+                        fontWeight: draft.IconFontWeight,
                         fontFamily: draft.IconFont,
                         fontSize: `${Math.max(9, Math.round(18 * (draft.IconTextScale / 100)))}px`,
                       }}
@@ -1618,9 +1637,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     نوع ارقام
                   </label>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1">
                     {DIGIT_OPTIONS.map((opt) => {
-                      const active = draft.IconDigits === opt.key;
+                      const active =
+                        opt.key === 'en'
+                          ? draft.IconDigits === 'en'
+                          : draft.IconDigits !== 'en';
                       return (
                         <button
                           key={opt.key}
@@ -1647,8 +1669,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Font, Bold, Size */}
-              <div className="grid grid-cols-[1fr_auto_1fr] gap-2.5 items-end">
+              {/* Font, Weight, Size */}
+              <div className="grid grid-cols-3 gap-2.5 items-end">
                 <div>
                   <label
                     className="text-[10.5px] font-semibold block mb-1"
@@ -1685,27 +1707,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </select>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateDraft('IconBold', draft.IconBold === 1 ? 0 : 1)
-                  }
-                  className="px-3 py-1.5 rounded-[9px] text-[11.5px] font-bold cursor-pointer h-[34px]"
-                  style={{
-                    background:
-                      draft.IconBold === 1
-                        ? 'var(--accent)'
-                        : 'var(--bg-elevated)',
-                    color:
-                      draft.IconBold === 1 ? 'var(--accent-fg)' : 'var(--text)',
-                    border:
-                      draft.IconBold === 1
-                        ? '1px solid transparent'
-                        : '1px solid var(--border)',
-                  }}
-                >
-                  ضخیم
-                </button>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span
+                      className="text-[10.5px] font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      ضخامت فونت
+                    </span>
+                    <span
+                      className="text-[9.5px] font-bold"
+                      style={{ color: 'var(--accent-text)' }}
+                    >
+                      {weightLabel(draft.IconFontWeight)} ({draft.IconFontWeight})
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={300}
+                    max={900}
+                    step={50}
+                    value={draft.IconFontWeight}
+                    onChange={(e) =>
+                      updateDraft('IconFontWeight', Number(e.target.value))
+                    }
+                    className="w-full accent-[var(--accent)] cursor-pointer"
+                  />
+                </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -1750,7 +1778,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     شکل پس‌زمینه
                   </label>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-3 gap-1">
                     {BG_SHAPE_OPTIONS.map((opt) => {
                       const active = draft.IconBgShape === opt.key;
                       return (
@@ -1758,7 +1786,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           key={opt.key}
                           type="button"
                           onClick={() => updateDraft('IconBgShape', opt.key)}
-                          className="py-1.5 rounded-[8px] text-[10px] font-semibold cursor-pointer"
+                          className="py-1.5 rounded-[8px] text-[10.5px] font-semibold cursor-pointer"
                           style={{
                             background: active
                               ? 'var(--accent)'
@@ -1788,7 +1816,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       value={draft.IconBgColor}
                       onChange={(v) => updateDraft('IconBgColor', v)}
                     />
-                    {draft.IconBgShape === 'rounded' && (
+                    {draft.IconBgShape === 'square' && (
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <span
@@ -1979,65 +2007,6 @@ const InternalModal: React.FC<{
     </div>
   </div>
 );
-
-const ColorField: React.FC<{
-  label: string;
-  value: string;
-  onChange: (hex: string) => void;
-}> = ({ label, value, onChange }) => {
-  const [text, setText] = useState(value.toUpperCase());
-
-  useEffect(() => {
-    setText(value.toUpperCase());
-  }, [value]);
-
-  const safeColor = HEX_COLOR_RE.test(value) ? value : '#0F766E';
-
-  return (
-    <div>
-      <label
-        className="text-[10.5px] font-semibold block mb-1"
-        style={{ color: 'var(--text-muted)' }}
-      >
-        {label}
-      </label>
-      <div
-        className="flex items-center gap-1.5 px-2 py-1 rounded-[9px]"
-        style={{
-          background: 'var(--bg-elevated)',
-          border: '1px solid var(--border)',
-        }}
-      >
-        <input
-          type="color"
-          value={safeColor}
-          onChange={(e) => onChange(e.target.value.toUpperCase())}
-          className="w-6 h-6 rounded-[6px] border-0 bg-transparent p-0 cursor-pointer shrink-0"
-        />
-        <input
-          type="text"
-          dir="ltr"
-          maxLength={7}
-          value={text}
-          onChange={(e) => {
-            const raw = e.target.value.trim();
-            setText(raw.toUpperCase());
-            if (HEX_COLOR_RE.test(raw)) {
-              onChange(raw.toUpperCase());
-            }
-          }}
-          onBlur={() => {
-            if (!HEX_COLOR_RE.test(text)) {
-              setText(value.toUpperCase());
-            }
-          }}
-          className="w-full bg-transparent text-[11.5px] font-mono outline-none"
-          style={{ color: 'var(--text)' }}
-        />
-      </div>
-    </div>
-  );
-};
 
 const MiniToggleCard: React.FC<{
   label: string;

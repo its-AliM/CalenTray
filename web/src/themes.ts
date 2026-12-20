@@ -363,7 +363,23 @@ export function getThemePreset(id: PopupThemeId): ThemePreset {
 
 // ---------- Color math ----------
 export function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const { r, g, b } = hexToRgba(hex);
+  return { r, g, b };
+}
+
+export function hexToRgba(hex: string): { r: number; g: number; b: number; a: number } {
   const clean = hex.replace('#', '').trim();
+  if (clean.length === 8) {
+    const n = parseInt(clean, 16);
+    if (!Number.isNaN(n)) {
+      return {
+        r: (n >>> 24) & 255,
+        g: (n >>> 16) & 255,
+        b: (n >>> 8) & 255,
+        a: (n & 255) / 255,
+      };
+    }
+  }
   const full =
     clean.length === 3
       ? clean
@@ -372,8 +388,15 @@ export function hexToRgb(hex: string): { r: number; g: number; b: number } {
           .join('')
       : clean.padEnd(6, '0').slice(0, 6);
   const n = parseInt(full, 16);
-  if (Number.isNaN(n)) return { r: 15, g: 118, b: 110 };
-  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  if (Number.isNaN(n)) return { r: 15, g: 118, b: 110, a: 1 };
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a: 1 };
+}
+
+export function rgbaToHex(r: number, g: number, b: number, a = 1): string {
+  const base = rgbToHex(r, g, b);
+  const alphaByte = Math.max(0, Math.min(255, Math.round(a * 255)));
+  if (alphaByte >= 255) return base.toUpperCase();
+  return `${base}${alphaByte.toString(16).padStart(2, '0')}`.toUpperCase();
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {

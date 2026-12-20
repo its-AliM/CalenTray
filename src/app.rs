@@ -30,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TrackPopupMenu,
     TranslateMessage, WindowFromPoint, GetAncestor, GA_ROOT, HICON, HWND_TOPMOST, IDC_ARROW,
     MB_ICONERROR, MB_OK, MF_BYCOMMAND, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
-    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
     TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_DESTROY,
     WM_DWMCOLORIZATIONCOLORCHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_NCLBUTTONDOWN, WM_RBUTTONDOWN, WM_RBUTTONUP,
@@ -680,7 +680,7 @@ fn reset_popup_webview(state: &Rc<RefCell<AppState>>, reset_env: bool) {
 fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
     cancel_pending_hover(state);
 
-    let (already_visible, hwnd, alive, ready, wv_opt, is_dark, bg_hex, popup_vis) = {
+    let (already_visible, hwnd, alive, ready, wv_opt, is_dark, bg_hex) = {
         let mut st = state.borrow_mut();
         st.settings_tab = tab.to_string();
         let alive = st.settings_wv.as_ref().map(|w| w.is_alive()).unwrap_or(false);
@@ -695,17 +695,14 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
             st.settings_wv.clone(),
             dark,
             bg,
-            st.popup_visible,
         )
     };
 
     if already_visible && !hwnd.is_invalid() {
         if alive {
-            if !popup_vis {
-                show_popup_near_tray(state);
-            }
             unsafe {
                 let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
                 let _ = SetForegroundWindow(hwnd);
             }
             if ready {
@@ -725,7 +722,7 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
             let h = unsafe {
                 let hinst = GetModuleHandleW(None).unwrap_or_default();
                 CreateWindowExW(
-                    WS_EX_TOOLWINDOW,
+                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                     w!("CalenTray_SettingsWindow"),
                     w!("تنظیمات تقویم شمسی"),
                     WS_POPUP,
@@ -746,7 +743,6 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
                 h,
                 (SETTINGS_LOGICAL_W as f64 * scale).ceil() as i32,
                 (SETTINGS_LOGICAL_H as f64 * scale).ceil() as i32,
-                st.popup_rect,
             );
             apply_modern_frame(h, is_dark, false);
             st.settings_hwnd = h;
@@ -756,9 +752,6 @@ fn open_settings(state: &Rc<RefCell<AppState>>, tab: &str) {
         st.settings_retry_used = false;
         st.settings_hwnd
     };
-
-    // Keep the real popup open alongside Settings so changes preview live.
-    show_popup_near_tray(state);
 
     let st_env = state.clone();
     ensure_wv_env(state, move |env| {
@@ -847,9 +840,9 @@ fn create_settings_controller(
 }
 
 fn resize_settings_to_logical(state: &Rc<RefCell<AppState>>) {
-    let (hwnd, wv, popup_rect) = {
+    let (hwnd, wv) = {
         let st = state.borrow();
-        (st.settings_hwnd, st.settings_wv.clone(), st.popup_rect)
+        (st.settings_hwnd, st.settings_wv.clone())
     };
     if hwnd.is_invalid() {
         return;
@@ -857,7 +850,7 @@ fn resize_settings_to_logical(state: &Rc<RefCell<AppState>>) {
     let scale = get_web_scale(wv.as_deref(), 0.0, hwnd);
     let sw = (SETTINGS_LOGICAL_W as f64 * scale).ceil() as i32;
     let sh = (SETTINGS_LOGICAL_H as f64 * scale).ceil() as i32;
-    position_settings_window(hwnd, sw, sh, popup_rect);
+    position_settings_window(hwnd, sw, sh);
     if let Some(wv) = wv {
         wv.fill(hwnd);
     }
@@ -1478,35 +1471,21 @@ fn get_monitor_rects(x: i32, y: i32) -> (i32, i32, i32, i32, i32, i32, i32, i32)
     }
 }
 
-fn position_settings_window(hwnd: HWND, w: i32, h: i32, popup_rect: RectBox) {
+fn position_settings_window(hwnd: HWND, w: i32, h: i32) {
     let (mx, my) = get_cursor_pos();
     let (_, _, _, _, wl, wt, wr, wb) = get_monitor_rects(mx, my);
-    let mut px = wl + ((wr - wl - w) / 2);
+    let px = wl + ((wr - wl - w) / 2);
     let py = (wt + ((wb - wt - h) / 2)).clamp(wt + 8, (wb - h - 8).max(wt + 8));
-
-    if popup_rect.ok {
-        let gap = 16;
-        let overlaps_x = px < popup_rect.right && px + w > popup_rect.left;
-        let overlaps_y = py < popup_rect.bottom && py + h > popup_rect.top;
-        if overlaps_x && overlaps_y {
-            let candidate_left = popup_rect.left - w - gap;
-            if candidate_left >= wl + 8 {
-                px = candidate_left;
-            } else {
-                px = (popup_rect.right + gap).min(wr - w - 8).max(wl + 8);
-            }
-        }
-    }
 
     unsafe {
         let _ = SetWindowPos(
             hwnd,
-            None,
+            Some(HWND_TOPMOST),
             px,
             py,
             w,
             h,
-            SWP_NOZORDER | SWP_NOACTIVATE,
+            SWP_NOACTIVATE,
         );
     }
 }
@@ -1669,9 +1648,6 @@ unsafe extern "system" fn msg_wnd_proc(
                         enqueue_action(state, DeferredAction::OpenSettings("theme".to_string()));
                     }
                     WM_MOUSEMOVE => {
-                        if state.borrow().settings_visible {
-                            return;
-                        }
                         if any_mouse_button_down() {
                             cancel_pending_hover(state);
                             hide_popup(state);
@@ -1773,11 +1749,11 @@ unsafe extern "system" fn msg_wnd_proc(
                 }
                 TIMER_TRY_SHOW_HOVER => {
                     let _ = KillTimer(Some(hwnd), TIMER_TRY_SHOW_HOVER);
-                    let (pending, vis, set_vis, px, py) = {
+                    let (pending, vis, px, py) = {
                         let st = state.borrow();
-                        (st.hover_pending, st.popup_visible, st.settings_visible, st.pending_x, st.pending_y)
+                        (st.hover_pending, st.popup_visible, st.pending_x, st.pending_y)
                     };
-                    if !pending || vis || set_vis {
+                    if !pending || vis {
                         return;
                     }
                     cancel_pending_hover(state);
@@ -1796,11 +1772,10 @@ unsafe extern "system" fn msg_wnd_proc(
                     }
                 }
                 TIMER_CHECK_HOVER_LEAVE => {
-                    let (vis, set_vis, interacting, popup_rc, icon_rc, last_tick) = {
+                    let (vis, interacting, popup_rc, icon_rc, last_tick) = {
                         let st = state.borrow();
                         (
                             st.popup_visible,
-                            st.settings_visible,
                             st.popup_interacting,
                             st.popup_rect,
                             st.icon_rect,
@@ -1811,7 +1786,7 @@ unsafe extern "system" fn msg_wnd_proc(
                         let _ = KillTimer(Some(hwnd), TIMER_CHECK_HOVER_LEAVE);
                         return;
                     }
-                    if set_vis || interacting {
+                    if interacting {
                         state.borrow_mut().last_active_zone_ms = tick_ms();
                         return;
                     }

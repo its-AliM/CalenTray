@@ -1,6 +1,5 @@
 const EN_DIGITS = '0123456789';
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 export function toPersianDigits(input: string | number): string {
   const s = String(input);
@@ -12,22 +11,11 @@ export function toPersianDigits(input: string | number): string {
   return out;
 }
 
-export function toArabicDigits(input: string | number): string {
-  const s = String(input);
-  let out = '';
-  for (let i = 0; i < s.length; i++) {
-    const idx = EN_DIGITS.indexOf(s[i]);
-    out += idx >= 0 ? AR_DIGITS[idx] : s[i];
-  }
-  return out;
-}
-
 export function formatDigits(
   input: string | number,
   mode: 'fa' | 'en' | 'ar',
 ): string {
   if (mode === 'en') return String(input);
-  if (mode === 'ar') return toArabicDigits(input);
   return toPersianDigits(input);
 }
 

@@ -10,8 +10,8 @@ export type PopupThemeId =
 
 export type ColorSchemeMode = 'auto' | 'light' | 'dark';
 export type IconStyle = 'badge' | 'auto' | 'white' | 'black' | 'custom';
-export type IconDigits = 'fa' | 'en' | 'ar';
-export type IconBgShape = 'none' | 'rounded' | 'circle' | 'square';
+export type IconDigits = 'fa' | 'en';
+export type IconBgShape = 'none' | 'square' | 'circle';
 export type IconFont = 'Segoe UI' | 'Tahoma' | 'Arial' | 'Vazirmatn';
 export type SettingsTab = 'theme' | 'display' | 'system';
 
@@ -63,7 +63,7 @@ export interface AppConfig {
   IconDigits: IconDigits;
   IconCustomText: string;
   IconFont: IconFont;
-  IconBold: number;
+  IconFontWeight: number;
   IconTextScale: number;
   IconTextColor: string;
   IconBgShape: IconBgShape;

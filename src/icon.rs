@@ -19,9 +19,9 @@ use windows::Win32::Graphics::GdiPlus::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, HICON, SM_CXSMICON};
 
-use crate::calendar::{to_arabic_digits, to_persian_digits};
+use crate::calendar::to_persian_digits;
 use crate::config::AppConfig;
-use crate::theme::parse_hex_rgb;
+use crate::theme::{parse_hex_rgb, parse_hex_rgba};
 
 const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
 
@@ -30,17 +30,17 @@ fn argb(a: u8, r: u8, g: u8, b: u8) -> u32 {
 }
 
 fn hex_argb(hex: &str) -> u32 {
-    let (r, g, b) = parse_hex_rgb(hex);
-    argb(0xFF, r, g, b)
+    let (r, g, b, a) = parse_hex_rgba(hex);
+    argb(a, r, g, b)
 }
 
 struct RenderParams<'a> {
     text: String,
     font_name: &'a str,
-    bold: bool,
-    text_scale: f32, // 0.5 ..= 1.0
+    font_weight: i32, // 300 ..= 900
+    text_scale: f32,  // 0.5 ..= 1.0
     fg_color: u32,
-    bg_shape: &'a str, // "none" | "rounded" | "circle" | "square"
+    bg_shape: &'a str, // "none" | "square" | "circle"
     bg_color: u32,
     bg_radius_pct: f32, // 0.0 ..= 0.5
     border_enabled: bool,
@@ -54,10 +54,10 @@ pub fn render_day_hicon(
     system_use_light_theme: bool,
 ) -> Option<HICON> {
     let day_raw = day.to_string();
-    let formatted_day = match cfg.IconDigits.as_str() {
-        "en" => day_raw,
-        "ar" => to_arabic_digits(&day_raw),
-        _ => to_persian_digits(&day_raw),
+    let formatted_day = if cfg.IconDigits == "en" {
+        day_raw
+    } else {
+        to_persian_digits(&day_raw)
     };
 
     let custom_text = cfg.IconCustomText.trim();
@@ -73,10 +73,10 @@ pub fn render_day_hicon(
             RenderParams {
                 text: formatted_day,
                 font_name: "Segoe UI",
-                bold: true,
+                font_weight: 700,
                 text_scale: 0.90,
                 fg_color: fg,
-                bg_shape: "rounded",
+                bg_shape: "square",
                 bg_color: argb(0xFF, ar, ag, ab),
                 bg_radius_pct: 0.21,
                 border_enabled: false,
@@ -86,7 +86,7 @@ pub fn render_day_hicon(
         "white" => RenderParams {
             text: formatted_day,
             font_name: "Segoe UI",
-            bold: true,
+            font_weight: 700,
             text_scale: 0.96,
             fg_color: argb(0xFF, 0xFF, 0xFF, 0xFF),
             bg_shape: "none",
@@ -98,7 +98,7 @@ pub fn render_day_hicon(
         "black" => RenderParams {
             text: formatted_day,
             font_name: "Segoe UI",
-            bold: true,
+            font_weight: 700,
             text_scale: 0.96,
             fg_color: argb(0xFF, 0x11, 0x18, 0x27),
             bg_shape: "none",
@@ -113,13 +113,18 @@ pub fn render_day_hicon(
             } else {
                 custom_text.to_string()
             };
+            let shape = match cfg.IconBgShape.as_str() {
+                "none" => "none",
+                "circle" => "circle",
+                _ => "square",
+            };
             RenderParams {
                 text,
                 font_name: &cfg.IconFont,
-                bold: cfg.IconBold == 1,
+                font_weight: cfg.IconFontWeight.clamp(300, 900),
                 text_scale: (cfg.IconTextScale.clamp(50, 100) as f32) / 100.0,
                 fg_color: hex_argb(&cfg.IconTextColor),
-                bg_shape: &cfg.IconBgShape,
+                bg_shape: shape,
                 bg_color: hex_argb(&cfg.IconBgColor),
                 bg_radius_pct: (cfg.IconBgRadius.clamp(0, 50) as f32) / 100.0,
                 border_enabled: cfg.IconBorderEnabled == 1,
@@ -136,7 +141,7 @@ pub fn render_day_hicon(
             RenderParams {
                 text: formatted_day,
                 font_name: "Segoe UI",
-                bold: true,
+                font_weight: 700,
                 text_scale: 0.96,
                 fg_color: fg,
                 bg_shape: "none",
@@ -172,6 +177,23 @@ pub fn render_day_hicon(
     }
 }
 
+/// Map a continuous CSS-style weight (300..=900) to GDI+ FontStyle + smooth outline thickening
+/// so there is no abrupt jump between Regular and Bold.
+fn font_style_and_stroke(weight: i32, size: f32) -> (i32, f32) {
+    let w = weight.clamp(300, 900);
+    if w >= 700 {
+        // 700 = crisp native Bold (no bloated extra stroke), 800/900 add subtle thickening.
+        let t = (w - 700) as f32 / 200.0;
+        (FontStyleBold.0, t * size * 0.022)
+    } else if w > 400 {
+        // 400..699 smoothly thickens Regular toward Bold.
+        let t = (w - 400) as f32 / 300.0;
+        (FontStyleRegular.0, t * size * 0.024)
+    } else {
+        (FontStyleRegular.0, 0.0)
+    }
+}
+
 unsafe fn build_icon_bitmap(size: i32, utf16_text: &[u16], p: &RenderParams<'_>) -> Option<HICON> {
     let mut bmp: *mut GpBitmap = ptr::null_mut();
     if GdipCreateBitmapFromScan0(size, size, 0, PIXEL_FORMAT_32BPP_ARGB, None, &mut bmp) != Status(0)
@@ -196,7 +218,9 @@ unsafe fn build_icon_bitmap(size: i32, utf16_text: &[u16], p: &RenderParams<'_>)
     let s = size as f32;
     let has_bg = p.bg_shape != "none";
     if has_bg {
-        let border_w = if p.border_enabled { (s * 0.055).max(1.5) } else { 0.0 };
+        let border_alpha = (p.border_color >> 24) & 0xFF;
+        let show_border = p.border_enabled && border_alpha > 0;
+        let border_w = if show_border { (s * 0.055).max(1.5) } else { 0.0 };
         let pad = (s * 0.02 + border_w / 2.0).max(0.5);
         let box_s = (s - pad * 2.0).max(4.0);
         draw_bg_shape(
@@ -208,7 +232,7 @@ unsafe fn build_icon_bitmap(size: i32, utf16_text: &[u16], p: &RenderParams<'_>)
             box_s,
             p.bg_radius_pct,
             p.bg_color,
-            if p.border_enabled {
+            if show_border {
                 Some((p.border_color, border_w))
             } else {
                 None
@@ -248,11 +272,7 @@ unsafe fn build_icon_bitmap(size: i32, utf16_text: &[u16], p: &RenderParams<'_>)
                 Width: 0.0,
                 Height: 0.0,
             };
-            let font_style = if p.bold {
-                FontStyleBold.0
-            } else {
-                FontStyleRegular.0
-            };
+            let (font_style, stroke_w) = font_style_and_stroke(p.font_weight, s);
             GdipAddPathString(
                 path,
                 PCWSTR(utf16_text.as_ptr()),
@@ -282,11 +302,6 @@ unsafe fn build_icon_bitmap(size: i32, utf16_text: &[u16], p: &RenderParams<'_>)
                 };
                 let max_w = base_w * p.text_scale;
                 let max_h = base_h * p.text_scale;
-                let stroke_w = if p.bold {
-                    if has_bg { s * 0.020 } else { s * 0.030 }
-                } else {
-                    0.0
-                };
                 let scale = ((max_w - stroke_w).max(2.0) / bounds.Width)
                     .min((max_h - stroke_w).max(2.0) / bounds.Height);
 
@@ -302,15 +317,19 @@ unsafe fn build_icon_bitmap(size: i32, utf16_text: &[u16], p: &RenderParams<'_>)
                     GdipTransformPath(path, matrix);
                 }
 
-                if GdipCreateSolidFill(p.fg_color, &mut brush) == Status(0) && !brush.is_null() {
-                    GdipFillPath(graphics, brush as *mut _, path);
-                }
-                if stroke_w > 0.0
-                    && GdipCreatePen1(p.fg_color, stroke_w, UnitPixel, &mut pen) == Status(0)
-                    && !pen.is_null()
-                {
-                    GdipSetPenLineJoin(pen, LineJoinRound);
-                    GdipDrawPath(graphics, pen, path);
+                let fg_alpha = (p.fg_color >> 24) & 0xFF;
+                if fg_alpha > 0 {
+                    if GdipCreateSolidFill(p.fg_color, &mut brush) == Status(0) && !brush.is_null()
+                    {
+                        GdipFillPath(graphics, brush as *mut _, path);
+                    }
+                    if stroke_w > 0.5
+                        && GdipCreatePen1(p.fg_color, stroke_w, UnitPixel, &mut pen) == Status(0)
+                        && !pen.is_null()
+                    {
+                        GdipSetPenLineJoin(pen, LineJoinRound);
+                        GdipDrawPath(graphics, pen, path);
+                    }
                 }
             }
         }
@@ -357,14 +376,11 @@ unsafe fn draw_bg_shape(
         "circle" => {
             GdipAddPathEllipse(path, x, y, w, h);
         }
-        "square" => {
-            GdipAddPathRectangle(path, x, y, w, h);
-        }
         _ => {
-            // "rounded"
+            // "square" with manual corner radius (0% = sharp, up to 50% = rounded/pill)
             let max_r = w.min(h) / 2.0;
             let r = (w.min(h) * radius_pct).clamp(0.0, max_r);
-            if r < 1.0 {
+            if r < 0.5 {
                 GdipAddPathRectangle(path, x, y, w, h);
             } else {
                 let d = r * 2.0;
@@ -377,10 +393,13 @@ unsafe fn draw_bg_shape(
         }
     }
 
-    let mut brush: *mut GpSolidFill = ptr::null_mut();
-    if GdipCreateSolidFill(fill_color, &mut brush) == Status(0) && !brush.is_null() {
-        GdipFillPath(graphics, brush as *mut _, path);
-        GdipDeleteBrush(brush as *mut _);
+    let bg_alpha = (fill_color >> 24) & 0xFF;
+    if bg_alpha > 0 {
+        let mut brush: *mut GpSolidFill = ptr::null_mut();
+        if GdipCreateSolidFill(fill_color, &mut brush) == Status(0) && !brush.is_null() {
+            GdipFillPath(graphics, brush as *mut _, path);
+            GdipDeleteBrush(brush as *mut _);
+        }
     }
 
     if let Some((border_color, border_w)) = border {

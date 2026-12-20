@@ -66,8 +66,20 @@ pub fn is_valid_digits(d: &str) -> bool {
     matches!(d, "fa" | "en" | "ar")
 }
 
+pub fn normalize_digits(d: &str) -> String {
+    if d == "en" { "en".to_string() } else { "fa".to_string() }
+}
+
 pub fn is_valid_bg_shape(s: &str) -> bool {
-    matches!(s, "none" | "rounded" | "circle" | "square")
+    matches!(s, "none" | "square" | "circle" | "rounded")
+}
+
+pub fn normalize_bg_shape(s: &str) -> String {
+    match s {
+        "none" => "none".to_string(),
+        "circle" => "circle".to_string(),
+        _ => "square".to_string(), // maps legacy "rounded" -> "square"
+    }
 }
 
 pub fn is_valid_icon_font(f: &str) -> bool {
@@ -90,7 +102,9 @@ pub fn is_valid_rounding(r: &str) -> bool {
 }
 
 pub fn is_valid_hex_color(s: &str) -> bool {
-    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    (s.len() == 7 || s.len() == 9)
+        && s.starts_with('#')
+        && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,7 +131,7 @@ pub struct AppConfig {
     pub IconDigits: String,
     pub IconCustomText: String,
     pub IconFont: String,
-    pub IconBold: i32,
+    pub IconFontWeight: i32,
     pub IconTextScale: i32,
     pub IconTextColor: String,
     pub IconBgShape: String,
@@ -162,10 +176,10 @@ impl Default for AppConfig {
             IconDigits: "fa".to_string(),
             IconCustomText: String::new(),
             IconFont: "Segoe UI".to_string(),
-            IconBold: 1,
+            IconFontWeight: 600,
             IconTextScale: 90,
             IconTextColor: "#FFFFFF".to_string(),
-            IconBgShape: "rounded".to_string(),
+            IconBgShape: "square".to_string(),
             IconBgColor: "#0F766E".to_string(),
             IconBgRadius: 21,
             IconBorderEnabled: 0,
@@ -230,7 +244,7 @@ impl AppConfig {
             if is_valid_icon_style(v) { cfg.IconStyle = v.to_string(); }
         }
         if let Some(v) = get("Icon", "Digits") {
-            if is_valid_digits(v) { cfg.IconDigits = v.to_string(); }
+            if is_valid_digits(v) { cfg.IconDigits = normalize_digits(v); }
         }
         if let Some(v) = get("Icon", "CustomText") {
             cfg.IconCustomText = v.chars().take(4).collect();
@@ -238,13 +252,17 @@ impl AppConfig {
         if let Some(v) = get("Icon", "Font") {
             if is_valid_icon_font(v) { cfg.IconFont = v.to_string(); }
         }
-        if let Some(v) = get("Icon", "Bold") { cfg.IconBold = clamp_int(v, 0, 1, 1); }
+        if let Some(v) = get("Icon", "FontWeight") {
+            cfg.IconFontWeight = clamp_int(v, 300, 900, 600);
+        } else if let Some(v) = get("Icon", "Bold") {
+            cfg.IconFontWeight = if clamp_int(v, 0, 1, 1) == 1 { 600 } else { 400 };
+        }
         if let Some(v) = get("Icon", "TextScale") { cfg.IconTextScale = clamp_int(v, 50, 100, 90); }
         if let Some(v) = get("Icon", "TextColor") {
             if is_valid_hex_color(v) { cfg.IconTextColor = v.to_string(); }
         }
         if let Some(v) = get("Icon", "BgShape") {
-            if is_valid_bg_shape(v) { cfg.IconBgShape = v.to_string(); }
+            if is_valid_bg_shape(v) { cfg.IconBgShape = normalize_bg_shape(v); }
         }
         if let Some(v) = get("Icon", "BgColor") {
             if is_valid_hex_color(v) { cfg.IconBgColor = v.to_string(); }
@@ -316,7 +334,7 @@ Style={}\r\n\
 Digits={}\r\n\
 CustomText={}\r\n\
 Font={}\r\n\
-Bold={}\r\n\
+FontWeight={}\r\n\
 TextScale={}\r\n\
 TextColor={}\r\n\
 BgShape={}\r\n\
@@ -357,7 +375,7 @@ CustomBorder={}\r\n",
             self.IconDigits,
             self.IconCustomText.replace(['\r', '\n'], ""),
             self.IconFont,
-            self.IconBold,
+            self.IconFontWeight,
             self.IconTextScale,
             self.IconTextColor,
             self.IconBgShape,
@@ -424,7 +442,7 @@ CustomBorder={}\r\n",
             if is_valid_icon_style(s) { self.IconStyle = s.to_string(); }
         }
         if let Some(s) = get_str("IconDigits") {
-            if is_valid_digits(s) { self.IconDigits = s.to_string(); }
+            if is_valid_digits(s) { self.IconDigits = normalize_digits(s); }
         }
         if let Some(s) = get_str("IconCustomText") {
             self.IconCustomText = s.chars().take(4).collect();
@@ -432,13 +450,17 @@ CustomBorder={}\r\n",
         if let Some(s) = get_str("IconFont") {
             if is_valid_icon_font(s) { self.IconFont = s.to_string(); }
         }
-        if let Some(v) = get_int("IconBold") { self.IconBold = v.clamp(0, 1); }
+        if let Some(v) = get_int("IconFontWeight") {
+            self.IconFontWeight = v.clamp(300, 900);
+        } else if let Some(v) = get_int("IconBold") {
+            self.IconFontWeight = if v.clamp(0, 1) == 1 { 600 } else { 400 };
+        }
         if let Some(v) = get_int("IconTextScale") { self.IconTextScale = v.clamp(50, 100); }
         if let Some(s) = get_str("IconTextColor") {
             if is_valid_hex_color(s) { self.IconTextColor = s.to_string(); }
         }
         if let Some(s) = get_str("IconBgShape") {
-            if is_valid_bg_shape(s) { self.IconBgShape = s.to_string(); }
+            if is_valid_bg_shape(s) { self.IconBgShape = normalize_bg_shape(s); }
         }
         if let Some(s) = get_str("IconBgColor") {
             if is_valid_hex_color(s) { self.IconBgColor = s.to_string(); }
@@ -589,7 +611,7 @@ mod tests {
         let cfg = AppConfig {
             PopupTheme: "custom".into(),
             SyncWinAccent: 0,
-            CustomBg: "#112233".into(),
+            CustomBg: "#112233CC".into(),
             CustomHeaderBg: "#223344".into(),
             CustomText: "#EEEEEE".into(),
             CustomMutedText: "#AAAAAA".into(),
@@ -597,14 +619,14 @@ mod tests {
             CustomBorder: "#445566".into(),
             CustomAccent: "#FF5500".into(),
             IconStyle: "custom".into(),
-            IconDigits: "ar".into(),
+            IconDigits: "en".into(),
             IconCustomText: "AB".into(),
             IconFont: "Tahoma".into(),
-            IconBold: 0,
+            IconFontWeight: 650,
             IconTextScale: 75,
-            IconTextColor: "#123456".into(),
+            IconTextColor: "#123456EE".into(),
             IconBgShape: "circle".into(),
-            IconBgColor: "#654321".into(),
+            IconBgColor: "#654321AA".into(),
             IconBgRadius: 35,
             IconBorderEnabled: 1,
             IconBorderColor: "#ABCDEF".into(),
@@ -616,18 +638,18 @@ mod tests {
         let _ = fs::remove_file(&dir);
 
         assert_eq!(loaded.PopupTheme, "custom");
-        assert_eq!(loaded.CustomBg, "#112233");
-        assert_eq!(loaded.active_base_bg_hex(false), "#112233");
+        assert_eq!(loaded.CustomBg, "#112233CC");
+        assert_eq!(loaded.active_base_bg_hex(false), "#112233CC");
         assert_eq!(loaded.active_accent_hex(false, "#000000"), "#FF5500");
         assert_eq!(loaded.IconStyle, "custom");
-        assert_eq!(loaded.IconDigits, "ar");
+        assert_eq!(loaded.IconDigits, "en");
         assert_eq!(loaded.IconCustomText, "AB");
         assert_eq!(loaded.IconFont, "Tahoma");
-        assert_eq!(loaded.IconBold, 0);
+        assert_eq!(loaded.IconFontWeight, 650);
         assert_eq!(loaded.IconTextScale, 75);
-        assert_eq!(loaded.IconTextColor, "#123456");
+        assert_eq!(loaded.IconTextColor, "#123456EE");
         assert_eq!(loaded.IconBgShape, "circle");
-        assert_eq!(loaded.IconBgColor, "#654321");
+        assert_eq!(loaded.IconBgColor, "#654321AA");
         assert_eq!(loaded.IconBgRadius, 35);
         assert_eq!(loaded.IconBorderEnabled, 1);
         assert_eq!(loaded.IconBorderColor, "#ABCDEF");

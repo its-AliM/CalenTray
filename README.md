@@ -1,62 +1,94 @@
 # CalenTray
 
-A lightweight Windows system tray Persian (Jalali) calendar application written in **Rust** with an embedded **WebView2** UI (**React 19 + Tailwind CSS v4 + Vite**).
+[![Release](https://img.shields.io/github/v/release/its-AliM/ShamsiTray?include_prereleases&style=flat-square)](https://github.com/its-AliM/ShamsiTray/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/its-AliM/ShamsiTray/ci.yml?branch=main&style=flat-square)](https://github.com/its-AliM/ShamsiTray/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4?style=flat-square)](#requirements)
+
+A lightweight Persian (Jalali) calendar for the Windows system tray, built with Rust, Win32, and WebView2.
 
 ## Features
 
-- **Single portable executable** (`CalenTray.exe`, ~2.5 MB) with the frontend bundle, Persian variable font (`Vazirmatn`), events database, and static WebView2 loader embedded directly inside.
-- **Dynamic tray icon** displaying the Persian day number rendered in-memory via GDI+ vector auto-fit (`auto`, `badge`, `white`, `black`).
-- **Interactive monthly Jalali calendar** popup with prev/next month navigation, quick jump to today, holiday/event dots, and written + numeric **Solar (Shamsi)**, **Lunar (Hijri)**, and **Gregorian** dates.
-- **Official events database** powered by [`persian-calendar/events`](https://github.com/persian-calendar/events) (auto-downloaded at build time, updatable from GitHub inside the app) with category toggles (`Iran`, `AncientIran`, `International`, `Afghanistan`) and custom `events.txt` support.
-- **Official prayer times** powered by [`praytime`](https://praytimes.org/docs/manual) v3.2 (all 8 prayer times, 10 calculation methods, 24h/12h format, and collapsible advanced parameters defaulting to floor/down rounding).
-- **Popup themes & Windows sync** with 7 curated themes, inline quick theme switcher, and live syncing with Windows color scheme & DWM accent color.
-- **Lightweight host**: native Win32 tray host with Per-Monitor v2 DPI awareness, single shared WebView2 environment, and `LOW` memory target when the popup is hidden.
+- Portable single-file Windows executable with embedded frontend assets
+- Dynamic day indicator in the taskbar tray with customizable appearance
+- Monthly Jalali calendar popup with Lunar (Hijri) and Gregorian date equivalents
+- Daily events powered by [`persian-calendar/events`](https://github.com/persian-calendar/events) and local `events.txt` entries
+- Prayer time calculations powered by [`praytime`](https://praytimes.org/docs/manual)
+- Theme presets, custom RGBA colors, and live system theme/accent sync
 
-## Prerequisites
+## Requirements
 
-- Windows 10/11 with **Microsoft Edge WebView2 Runtime** (preinstalled on Windows 11)
-- **Rust** (stable `x86_64-pc-windows-msvc` toolchain) + **Visual Studio C++ Build Tools**
-- **Node.js** (18+) & npm
+- Windows 10 or Windows 11
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (included by default on Windows 11)
 
-## Build
+## Installation
 
-`cargo build --release` automatically invokes `npm run build` in `web/` (via `build.rs`), which downloads the latest `persian-calendar/events` dataset, builds the React/Tailwind bundle, and embeds `web/dist/` into `target/release/CalenTray.exe`.
+1. Download the latest executable or portable `.zip` from the [Releases](https://github.com/its-AliM/ShamsiTray/releases) page.
+2. Run `CalenTray.exe`.
+3. Optionally enable **Run at startup** from the tray menu or settings window.
+
+## Configuration
+
+CalenTray creates and reads optional local files beside `CalenTray.exe`:
+
+| Path | Description |
+| --- | --- |
+| `settings.ini` | User preferences (created automatically on save) |
+| `events.txt` | Personal events (`S:MM/DD=Title`, `Q:MM/DD=Title`, or `G:MM/DD=Title`) |
+| `%LOCALAPPDATA%\CalenTray\` | Cached remote events database and WebView2 profile data |
+
+## Building from Source
+
+### Prerequisites
+
+- Rust (stable MSVC toolchain) with Visual Studio C++ Build Tools
+- Node.js 20+ and npm
+
+### Build & Run
 
 ```powershell
-# Install frontend dependencies (first time only)
+# Install frontend dependencies
 cd web
-npm install
+npm ci
 cd ..
 
-# Build single release binary
-cargo build --release
+# Build the release executable (builds and embeds web/dist automatically)
+cargo build --release --locked
+
+# Run
+.\target\release\CalenTray.exe
 ```
 
-To skip rebuilding the frontend when only changing Rust code:
+To skip rebuilding the frontend when only modifying Rust code:
 
 ```powershell
 $env:CALENTRAY_SKIP_WEB_BUILD = "1"
 cargo build --release
 ```
 
-## Run & Test
+### Checks
 
 ```powershell
-# Run unit tests
-cargo test
-
-# Lint
 cargo clippy --all-targets -- -D warnings
-
-# Run release executable
-.\target\release\CalenTray.exe
+cargo test
 ```
 
-## Configuration
+## Releases
 
-- `settings.ini` (placed beside `CalenTray.exe`, created automatically on save) stores display, theme, prayer, Hijri offset, hover delay, and icon preferences.
-- `events.txt` (placed beside `CalenTray.exe`) supports custom events:
-  - `S:MM/DD=Description` (Solar/Jalali)
-  - `Q:MM/DD=Description` (Lunar/Hijri)
-  - `G:MM/DD=Description` (Gregorian)
-- Runtime-updated `events.json` and WebView2 profile data are stored under `%LOCALAPPDATA%\CalenTray\`.
+Release builds are automated via [GitHub Actions](.github/workflows/release.yml). To publish a release:
+
+1. Update the version in `Cargo.toml`, `web/package.json` (and lockfile), and `web/src/bridge.ts`.
+2. Commit the changes to `main`.
+3. Create and push a matching tag:
+
+```powershell
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
+The workflow verifies the tag matches `Cargo.toml`, builds the release executable and portable archive with SHA-256 checksums, and creates the GitHub Release. Tags containing a prerelease suffix (for example, `vX.Y.Z-beta.1`) are marked as pre-releases automatically.
+
+## Credits
+
+- [persian-calendar/events](https://github.com/persian-calendar/events) for the events dataset
+- [PrayTimes](https://praytimes.org/docs/manual) for prayer time calculations
+- [Vazirmatn](https://github.com/rastikerdar/vazirmatn) for Persian typography

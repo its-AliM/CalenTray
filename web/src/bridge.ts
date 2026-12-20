@@ -67,7 +67,7 @@ export function createMockState(view: 'popup' | 'settings'): AppState {
   return {
     view,
     initialTab: 'theme',
-    appVersion: '3.0.0',
+    appVersion: '0.9.0',
     nowMinutes: new Date().getHours() * 60 + new Date().getMinutes(),
     startupEnabled: true,
     customEventsCount: 2,

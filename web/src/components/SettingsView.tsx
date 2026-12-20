@@ -282,7 +282,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="text-[10.5px] opacity-75"
                 style={{ color: 'var(--header-muted)' }}
               >
-                نسخه {toPersianDigits(state.appVersion)} بتا
+                نسخه {toPersianDigits(state.appVersion)}
+                {(state.appVersion.startsWith('0.') || state.appVersion.includes('-')) && ' بتا'}
               </p>
             </div>
           </div>

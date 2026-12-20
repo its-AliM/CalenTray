@@ -1,6 +1,6 @@
 [package]
 name = "calentray"
-version = "3.0.0"
+version = "0.9.0"
 edition = "2021"
 description = "Lightweight Persian Solar Calendar system tray application with WebView2"
 authors = ["CalenTray Contributors"]

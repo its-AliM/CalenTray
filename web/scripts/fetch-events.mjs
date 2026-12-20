@@ -31,7 +31,7 @@ async function main() {
   try {
     console.log(`[fetch-events] Downloading latest events from ${EVENTS_URL} ...`);
     const res = await fetch(EVENTS_URL, {
-      headers: { 'User-Agent': 'CalenTray-Build/3.0' },
+      headers: { 'User-Agent': 'CalenTray-Build' },
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) {
